@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 374 160" width="748" height="320" role="img" aria-label="Tempi, versão negativa">
+  <rect width="374" height="160" fill="#140F3D"/>
+  <g transform="translate(20 20)">
+    <g fill="none" stroke="#F1EFFC" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"><path d="M17 18 V74 C17 85 22 90 33 90"/><path d="M7 42 H33"/><path d="M63 66 H111 A24 24 0 1 0 104 83"/><path d="M140 42 V90"/><path d="M140 62 C140 49 147 42 157 42 C167 42 174 49 174 60 V90"/><path d="M174 60 C174 49 181 42 191 42 C201 42 208 49 208 60 V90"/><path d="M240 42 V113"/><circle cx="264" cy="66" r="24"/><path d="M320 42 V90"/></g>
+    <circle cx="320" cy="14" r="10" fill="#C6F24E"/>
+  </g>
+</svg>

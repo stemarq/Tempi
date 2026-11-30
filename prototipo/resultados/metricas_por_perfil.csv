@@ -1,0 +1,11 @@
+perfil,cenario,clientes,atraso_30_%,inad_90_%
+app,Parcela fixa,1371,47.19,25.82
+app,Tempi,1371,42.52,24.29
+clt,Parcela fixa,1804,7.65,2.49
+clt,Tempi,1804,6.93,2.55
+comissionado,Parcela fixa,665,19.25,6.77
+comissionado,Tempi,665,16.24,5.86
+sazonal,Parcela fixa,662,52.11,26.74
+sazonal,Tempi,662,48.34,24.92
+superendividado,Parcela fixa,498,85.34,78.31
+superendividado,Tempi,498,84.74,79.52

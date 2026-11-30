@@ -1,0 +1,5 @@
+# Chaves de API e dados financeiros reais: nunca vão para o git
+.env
+dados_reais/
+.chave_pseudonimos
+__pycache__/
