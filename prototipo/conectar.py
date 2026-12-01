@@ -56,6 +56,7 @@ PAINEL = RAIZ / "painel"
 PASTA = RAIZ / "dados_reais"
 CONVITES = PASTA / "convites.json"
 VALIDADE_CONVITE = timedelta(days=14)
+TERMO_VERSAO = "v1-2026-11-30"  # conexao/termo.html; mudou o termo, muda a versão
 ESPERA_BANCO_S = 1200          # no celular a pessoa pode demorar no app do banco
 RE_ITEM = re.compile(r"^[0-9a-fA-F-]{36}$")
 RE_CONVITE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
@@ -393,7 +394,7 @@ class Handler(SimpleHTTPRequestHandler):
             # quem volta do app do banco já consentiu nesta sessão: vale o que foi marcado antes
             if consentimento_ok(corpo):
                 with srv.trava:
-                    s.opcoes = {"ia": corpo.get("ia") is True,
+                    s.opcoes = {"ia": corpo.get("ia") is True, "termo": TERMO_VERSAO,
                                 "perfil": corpo["perfil"]}
                     if srv.publico:
                         guardar_opcoes(s.convite, s.opcoes)

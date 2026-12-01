@@ -1,4 +1,5 @@
 // Tempi — comportamento da landing:
+// O cenário fica em cenario.js (expõe window.TempiCenario com passo() e ancora()).
 // 1. A história do Rafael: um gráfico fixo que muda a cada capítulo da rolagem.
 // 2. Painel em camadas: a rolagem atravessa os 4 passos.
 // 3. O pingo: sai do logo na abertura e salta de seção em seção, pousando no que importa em cada uma.
@@ -34,7 +35,7 @@
 
   var graf = document.getElementById('graf');
   var colsEl = document.getElementById('cols');
-  var caps = Array.prototype.slice.call(document.querySelectorAll('.cap'));
+  var caps = Array.prototype.slice.call(document.querySelectorAll('#historia .cap'));
   var cols = MESES.map(function (m, i) {
     var c = document.createElement('div');
     c.className = 'col';
@@ -127,8 +128,9 @@
     hero: function () { return document.getElementById('ancora-hero'); },
     historia: ancoraHistoria,
     painel: function () { return document.querySelector('.ancora-ui[data-ancora="' + Math.max(0, passo) + '"]'); },
-    credor: function () { return document.getElementById('ancora-credor'); },
-    estagio: function () { return document.getElementById('ancora-estagio'); },
+    cenario: function () { return window.TempiCenario ? window.TempiCenario.ancora() : null; },
+    valor: function () { return document.getElementById('ancora-valor'); },
+    contato: function () { return document.getElementById('ancora-contato'); },
     rodape: function () { return document.getElementById('ancora-rodape'); }
   };
   var P = { ativo: false, x: 0, y: 0, s: 14, el: null, salto: null, pouso: 0 };
@@ -148,6 +150,7 @@
     return { x: r.left + r.width / 2, y: r.top + r.height / 2, s: Math.max(8, Math.min(28, r.width)) };
   }
   function pingoRealvo() { P.forcar = true; }
+  window.tempiRealvo = pingoRealvo;  // o cenário (cenario.js) avisa quando o pingo deve mudar de alvo
 
   var easeIO = function (k) { return k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2; };
   function quadro(agora) {
@@ -192,7 +195,7 @@
   else setTimeout(function () { ligarPingo(null); }, 7600); // garantia, caso a abertura não rode
 
   /* ============ início ============ */
-  function rolar() { historiaPasso(); painelPasso(); }
+  function rolar() { if (window.TempiCenario) window.TempiCenario.passo(); historiaPasso(); painelPasso(); }
   window.addEventListener('scroll', rolar, { passive: true });
   window.addEventListener('resize', rolar);
   rolar();

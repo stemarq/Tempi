@@ -18,7 +18,7 @@ Perguntas que o piloto **não** responde: se a Tempi reduz atraso ou inadimplên
 
 | Item | Responsável | Status |
 |---|---|---|
-| Revisão jurídica do termo de consentimento (LGPD) | advogado(a) | pendente |
+| Revisão jurídica do termo de consentimento (LGPD), `conexao/termo.html` v1 | advogado(a) | pendente |
 | Pluggy liberar contas reais de terceiros ("Liberar dados reais") e plano compatível | Tempi + Pluggy | pendente |
 | Computador da coleta com disco criptografado; `.env`, `.chave_pseudonimos` e `dados_reais/` fora do git e de nuvens sincronizadas | responsável | conferir |
 | Critérios de sucesso (seção 6) congelados neste arquivo, com commit, **antes** da Fase 1 | equipe | este documento |
@@ -41,7 +41,7 @@ Os dados da Fase 0 entram na Fase 1 se o termo for o mesmo.
 - 18 anos ou mais, conta em banco que esteja no Open Finance.
 - Usa a conta conectada no dia a dia há pelo menos **6 meses** (o script exige 6 meses completos).
 - Topa conectar **todos os bancos onde recebe ou paga coisas**. Uma conta só engana: o extrato real testado recebia dinheiro de 5 bancos não conectados.
-- Assinou o termo.
+- Aceitou o termo de consentimento na página (versão registrada pelo servidor).
 
 **Não entram**
 - Quem trabalha na Tempi ou tem acesso aos dados da coleta (exceto na Fase 0).
@@ -105,12 +105,12 @@ python validar_extrato.py --arquivo dados_reais/participante_<CÓDIGO>.json   # 
 
 ## 8. Roteiro da sessão de coleta
 
-**A distância, pelo celular (padrão para a Fase 1):** mande o link de convite (`python conectar.py --publico ... --convite 1`) junto com o termo. A página explica tudo e a pessoa conecta os bancos sozinha. Combine um horário em que o servidor e o túnel estejam ligados e fique disponível por mensagem. Depois, confira em `dados_reais/` se o arquivo chegou e quantos bancos ficaram faltando.
+**A distância, pelo celular (padrão para a Fase 1):** gere o link no painel e mande para a pessoa ("Copiar mensagem"). O termo está na própria página (`conexao/termo.html`), e o aceite fica registrado com a versão. A página explica tudo e a pessoa conecta os bancos sozinha. Combine um horário em que o servidor e o túnel estejam ligados e fique disponível por mensagem. Depois, confira em `dados_reais/` se o arquivo chegou e quantos bancos ficaram faltando.
 
 **Presencial (~20 min, no computador da responsável):**
 
 1. Explicar o piloto em 1 minuto: só treinar a IA, ninguém recebe oferta, pode sair quando quiser.
-2. Entregar o termo e coletar a assinatura.
+2. Mostrar o termo (link na etapa de consentimento) e dar tempo para a pessoa ler. Não é preciso assinar papel: o aceite fica registrado com data, hora e versão.
 3. Abrir `python conectar.py` e entregar o computador. A pessoa lê como os dados são usados, marca o consentimento e escolhe o perfil de renda.
 4. Antes de conectar, perguntar: **"Em quais bancos você recebe ou paga coisas?"** Anotar só o número de bancos, sem nomes.
 5. Conectar um banco por vez. Se a página avisar de transferências vindas de outro banco, pedir para conectar esse também.

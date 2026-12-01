@@ -196,6 +196,8 @@ class TestPainel(Base):
         self.assertEqual(self.situacao(c)["situacao"], "abriu")
         self.post("/api/token", dict(CONSENT, c=c))
         self.assertEqual(self.situacao(c)["situacao"], "consentiu")
+        opcoes = json.loads(conectar.CONVITES.read_text())[c]["opcoes"]
+        self.assertEqual(opcoes["termo"], conectar.TERMO_VERSAO)  # fica registrado qual termo a pessoa aceitou
         self.post("/api/item", {"c": c, "item_id": ITEM, "nome": "Nubank"})
         self.esperar_ok(c)
         x = self.situacao(c)

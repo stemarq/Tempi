@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Tempi · Termo de consentimento do piloto (v1)</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sora:wght@600;700&family=Inter:wght@400;600&display=swap">
+<link rel="stylesheet" href="estilo.css">
+<style>
+  .termo { padding-bottom: 64px; }
+  .termo h1 { font-size: clamp(30px, 4.5vw, 40px); }
+  .termo h2 { font-size: 22px; margin-top: 40px; }
+  .termo p, .termo li { margin-top: 10px; }
+  .termo .lista li { margin-top: 8px; }
+  .versao { display: inline-block; margin-top: 16px; font-size: 14px; font-weight: 600; color: var(--ultra); background: var(--lavanda); border-radius: 999px; padding: 4px 12px; }
+  .resumo-termo { background: var(--lavanda); border-radius: 16px; padding: 20px 24px; margin-top: 28px; }
+  .resumo-termo h2 { margin-top: 0; font-size: 18px; }
+  @media print { .topo, .voltar { display: none; } body { font-size: 12pt; } .resumo-termo { border: 1px solid #ccc; } }
+</style>
+</head>
+<body>
+
+<header class="topo">
+  <div class="wrap topo-in">
+    <svg class="logo" viewBox="0 0 334 120" role="img" aria-label="Tempi"><g fill="none" stroke="#17133A" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"><path d="M17 18 V74 C17 85 22 90 33 90"/><path d="M7 42 H33"/><path d="M63 66 H111 A24 24 0 1 0 104 83"/><path d="M140 42 V90"/><path d="M140 62 C140 49 147 42 157 42 C167 42 174 49 174 60 V90"/><path d="M174 60 C174 49 181 42 191 42 C201 42 208 49 208 60 V90"/><path d="M240 42 V113"/><circle cx="264" cy="66" r="24"/><path d="M320 42 V90"/></g><circle cx="320" cy="14" r="10" fill="#4B2EFF"/></svg>
+    <span class="selo">Piloto de dados</span>
+  </div>
+</header>
+
+<main class="wrap termo">
+  <p class="eyebrow" style="margin-top:40px">Termo de consentimento</p>
+  <h1>Piloto de dados da Tempi</h1>
+  <span class="versao">Versão 1 · 30 de novembro de 2026</span>
+
+  <div class="resumo-termo">
+    <h2>Em resumo</h2>
+    <ul class="lista">
+      <li>Você empresta, por até 6 meses, os dados das suas contas para testarmos uma previsão de quanto sobra do dinheiro em cada mês.</li>
+      <li>Só leitura. Ninguém mexe no seu dinheiro, e você não recebe oferta, crédito, cobrança nem relatório.</li>
+      <li>Tiramos nomes, descrições e documentos antes de gravar. Ninguém vende nem repassa seus dados.</li>
+      <li>Você pode sair e pedir a exclusão quando quiser, por <a href="mailto:stemarq.contato@gmail.com">stemarq.contato@gmail.com</a>.</li>
+      <li>As telas e funcionalidades que você vê são de um protótipo confidencial: pedimos que não as divulgue.</li>
+    </ul>
+  </div>
+
+  <h2>1. Quem é responsável pelos dados</h2>
+  <p>A Tempi, projeto em fase de pesquisa que desenvolve uma previsão de fluxo de caixa para ajustar parcelas de empréstimo ao mês de quem paga. A Tempi é a controladora dos dados deste piloto, nos termos da Lei Geral de Proteção de Dados (Lei 13.709/2018, LGPD).</p>
+  <p>Contato para qualquer pedido ou dúvida: <a href="mailto:stemarq.contato@gmail.com">stemarq.contato@gmail.com</a>.</p>
+
+  <h2>2. Para que os dados servem</h2>
+  <p>Exclusivamente para <strong>treinar e testar</strong> a previsão da Tempi. A previsão olha os meses passados do seu extrato e tenta adivinhar quanto sobraria em cada mês. Depois comparamos com o que aconteceu de verdade, para medir onde ela acerta e onde erra.</p>
+  <p>Os dados <strong>não</strong> são usados para:</p>
+  <ul class="lista">
+    <li>tomar qualquer decisão sobre você, automática ou não;</li>
+    <li>oferecer crédito, cobrança, produto ou propaganda;</li>
+    <li>avaliar se você é bom ou mau pagador.</li>
+  </ul>
+
+  <h2>3. Quais dados coletamos</h2>
+  <p>Dos bancos que você escolher conectar, dos últimos 12 meses:</p>
+  <ul class="lista">
+    <li>entradas e saídas das contas (data, valor, tipo e descrição);</li>
+    <li>saldos;</li>
+    <li>faturas e lançamentos do cartão de crédito;</li>
+    <li>empréstimos e financiamentos que você já tem.</li>
+  </ul>
+  <p>Junto com esses dados, o banco envia informações de cadastro, como nome, CPF e números de conta. Também perguntamos o seu tipo de renda (por exemplo, salário fixo ou aplicativo).</p>
+  <p><strong>Nunca</strong> recebemos a senha do seu banco: a autorização acontece no app ou no site do próprio banco.</p>
+
+  <h2>4. Como os dados chegam até nós</h2>
+  <p>Pelo Open Finance, o sistema regulado pelo Banco Central para compartilhar dados bancários com a autorização do cliente. A conexão é feita pela <strong>Pluggy</strong>, empresa especializada nessa conexão, que trata os dados em nome da Tempi (operadora, nos termos da LGPD). No app do banco, você vê quais dados serão compartilhados e por quanto tempo, e pode cancelar a autorização quando quiser.</p>
+
+  <h2>5. Como protegemos</h2>
+  <ul class="lista">
+    <li><strong>Pseudonimização antes de gravar:</strong> tiramos nomes, descrições, números de conta, agência e cartão. CPF e CNPJ, seus e das pessoas com quem você troca dinheiro, viram códigos. Ficam datas, valores e o tipo de cada transação.</li>
+    <li>A chave que gera os códigos é guardada separada dos dados.</li>
+    <li>Os dados ficam em um único computador da equipe, no Brasil, com acesso restrito, sem cópia em serviços de nuvem.</li>
+    <li>Pseudonimização não é anonimato completo: datas e valores continuam lá. Por isso os dados seguem protegidos pela LGPD e só são usados com o seu consentimento.</li>
+  </ul>
+
+  <h2>6. Com quem os dados são compartilhados</h2>
+  <p>Não vendemos nem passamos seus dados a bancos, credores, lojas ou anunciantes. Os dados só passam por:</p>
+  <ul class="lista">
+    <li>a <strong>Pluggy</strong>, que faz a conexão e guarda uma cópia enquanto a conexão existir;</li>
+    <li><strong>assistentes de IA</strong>, só se você marcar a opção na página. Eles ajudam a analisar o comportamento da previsão e recebem apenas dados já pseudonimizados ou somados aos de outras pessoas. Esses serviços podem estar fora do Brasil; ao marcar a opção, você consente com essa transferência internacional (art. 33, VIII, da LGPD). Sem a opção marcada, seus dados não passam por eles.</li>
+  </ul>
+
+  <h2>7. Por quanto tempo</h2>
+  <ul class="lista">
+    <li>O piloto dura no máximo <strong>6 meses</strong> a partir desta versão do termo.</li>
+    <li>Em até <strong>30 dias</strong> depois do fim, apagamos os dados de todos os participantes, a chave dos códigos e as conexões na Pluggy.</li>
+    <li><strong>O que continua existindo é a previsão treinada.</strong> Ela é feita de números gerais, calculados com os dados de todos os participantes juntos. Não guarda o seu extrato nem o seu código e não serve para identificar você.</li>
+    <li>Guardamos também o registro de que você consentiu e, se for o caso, de que pediu a exclusão, só com o seu código de participante e sem dados financeiros, pelo tempo necessário para comprovar que cumprimos a LGPD.</li>
+  </ul>
+
+  <h2>8. Seus direitos</h2>
+  <p>A qualquer momento, sem dar motivo e sem custo, você pode pedir (art. 18 da LGPD):</p>
+  <ul class="lista">
+    <li>a confirmação de que tratamos seus dados e o acesso a eles;</li>
+    <li>a correção de dados incompletos ou errados;</li>
+    <li>a exclusão dos seus dados;</li>
+    <li>a portabilidade dos dados;</li>
+    <li>a informação sobre com quem os dados foram compartilhados;</li>
+    <li>a revogação deste consentimento.</li>
+  </ul>
+  <p>Escreva para <a href="mailto:stemarq.contato@gmail.com">stemarq.contato@gmail.com</a>, ou fale com quem te enviou o link, informando o seu <strong>código de participante</strong>, mostrado no fim da conexão. Se você perdeu o código, peça assim mesmo: achamos você pelo link que recebeu. Respondemos em até <strong>15 dias</strong>.</p>
+  <p>Na exclusão, apagamos seus extratos, seu perfil e os resultados dos testes, e desfazemos a conexão com o seu banco na Pluggy. Se a previsão já tiver sido treinada com os seus dados, os próximos treinos são feitos sem eles.</p>
+  <p>Você também pode reclamar à Autoridade Nacional de Proteção de Dados (ANPD), em gov.br/anpd.</p>
+
+  <h2>9. Participação</h2>
+  <ul class="lista">
+    <li>A participação é voluntária e não dá direito a pagamento, relatório, oferta ou qualquer outra vantagem.</li>
+    <li>Recusar ou desistir não traz nenhuma consequência para você.</li>
+    <li>O piloto é só para pessoas com <strong>18 anos ou mais</strong>.</li>
+  </ul>
+
+  <h2>10. Confidencialidade</h2>
+  <p>As telas, funcionalidades, textos e o funcionamento das páginas que você vê neste piloto fazem parte de um <strong>protótipo confidencial da Tempi</strong>, ainda em desenvolvimento. Ao aceitar este termo, você se compromete a não copiar, gravar, fotografar, divulgar ou repassar a terceiros essas telas e funcionalidades, durante o piloto e depois dele.</p>
+  <p>Isso não limita nenhum direito seu: você pode contar que participou, falar sobre os seus próprios dados, pedir ajuda a quem quiser para entender este termo e exercer todos os direitos da seção 8.</p>
+
+  <h2>11. Mudanças neste termo</h2>
+  <p>Se mudarmos qualquer coisa que afete o uso dos seus dados, publicamos uma nova versão e pedimos o seu consentimento de novo. Sem ele, seus dados continuam sendo tratados só como diz a versão que você aceitou.</p>
+
+  <h2>12. Consentimento</h2>
+  <p>Ao marcar, na página de conexão, que leu e aceita este termo e que autoriza o uso dos seus dados, você declara que tem 18 anos ou mais, consente, de forma livre, informada e específica, com o tratamento descrito aqui e assume o compromisso de confidencialidade da seção 10. O servidor registra a data, a hora e a versão do termo aceita, junto do seu código de participante.</p>
+
+  <p class="nota" style="margin-top:40px">Para guardar uma cópia, use a opção de imprimir ou salvar como PDF do seu navegador. Para voltar à conexão, feche esta aba.</p>
+</main>
+
+<footer class="rodape wrap">Tempi · piloto de dados para pesquisa. Seus dados não são usados para oferta, crédito ou cobrança.</footer>
+</body>
+</html>

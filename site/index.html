@@ -33,12 +33,12 @@
       <svg viewBox="0 0 334 120" aria-hidden="true"><g fill="none" stroke="#17133A" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"><path d="M17 18 V74 C17 85 22 90 33 90"/><path d="M7 42 H33"/><path d="M63 66 H111 A24 24 0 1 0 104 83"/><path d="M140 42 V90"/><path d="M140 62 C140 49 147 42 157 42 C167 42 174 49 174 60 V90"/><path d="M174 60 C174 49 181 42 191 42 C201 42 208 49 208 60 V90"/><path d="M240 42 V113"/><circle cx="264" cy="66" r="24"/><path d="M320 42 V90"/></g><circle cx="320" cy="14" r="10" fill="#4B2EFF"/></svg>
     </a>
     <nav class="nav-links" aria-label="Seções">
+      <a href="#cenario">O cenário</a>
       <a href="#historia">A história</a>
       <a href="#como-funciona">Como funciona</a>
-      <a href="#credor">Para o credor</a>
-      <a href="#estagio">Onde estamos</a>
+      <a href="#valor">Para os dois lados</a>
     </nav>
-    <a class="btn btn-ultra btn-sm" href="https://claude.ai/artifact/H9YPn3V8WNTNzZRWQ6mgHj" target="_blank" rel="noopener">Acompanhar a tese</a>
+    <a class="btn btn-ultra btn-sm" href="#contato">Fale com a gente</a>
   </div>
 </header>
 
@@ -51,11 +51,48 @@
       <h1>A parcela que cabe no mês, antes do atraso<span class="ancora ancora-ponto" id="ancora-hero"></span></h1>
       <p class="lead">A Tempi lê o fluxo de caixa do cliente e ajusta o plano de pagamento aos meses dele. Quando o aperto vai durar, oferece um novo plano antes da primeira parcela atrasada.</p>
       <div class="ctas">
-        <a class="btn btn-ultra" href="#historia">Entender em 1 minuto</a>
-        <a class="btn btn-ghost" href="#credor">Para quem empresta</a>
+        <a class="btn btn-ultra" href="#cenario">Entender o problema</a>
+        <a class="btn btn-ghost" href="#valor">O que cada lado ganha</a>
       </div>
     </div>
     <div class="regua" aria-hidden="true"><div class="wrap"><div class="regua-in"><span>jan</span><span>fev</span><span>mar</span><span>abr</span><span>mai</span><span>jun</span><span>jul</span><span>ago</span><span>set</span><span>out</span><span>nov</span><span>dez</span></div></div></div>
+  </section>
+
+  <!-- O CENÁRIO: o buraco que engole. Um buraco anda pela cidade, cresce com a rolagem e engole o que é menor que ele. -->
+  <section class="eng" id="cenario" data-secao="cenario" aria-label="O cenário: o buraco das dívidas atrasadas engolindo a economia">
+    <div class="eng-palco" id="eng-palco">
+      <canvas class="eng-campo" id="eng-campo" aria-hidden="true"></canvas>
+      <div class="eng-veu" aria-hidden="true"></div>
+      <b class="eng-centro" id="eng-centro" aria-hidden="true"></b>
+      <div class="eng-textos">
+        <article class="eng-bat" data-bat="0">
+          <p class="eyebrow">O cenário</p>
+          <h2>Todo atraso abre um buraco<span class="ancora ancora-ponto" id="ancora-en0"></span></h2>
+          <p>E ele não para de crescer.</p>
+          <p class="eng-role">Role para ver</p>
+        </article>
+        <article class="eng-bat" data-bat="1">
+          <p class="eng-n" id="eng-conta">R$ 0</p>
+          <p>em dívidas negativadas de <strong>84,2 milhões</strong> de brasileiros, mais da metade dos adultos<span class="ancora ancora-ponto" id="ancora-en1"></span></p>
+        </article>
+        <article class="eng-bat" data-bat="2">
+          <h3>Engole o consumo<span class="ancora ancora-ponto" id="ancora-en2"></span></h3>
+          <p>O consumo das famílias cresceu só 1,3% em 2025, depois de 5,1% em 2024. O IBGE aponta os juros altos e o <strong>endividamento recorde</strong>.</p>
+        </article>
+        <article class="eng-bat" data-bat="3">
+          <p class="eng-n">4,7% <small>do PIB</small></p>
+          <p>É o tamanho do buraco: R$ 597 bilhões, quase <strong>quatro anos de Bolsa Família</strong> inteiros<span class="ancora ancora-ponto" id="ancora-en3"></span></p>
+        </article>
+        <article class="eng-bat" data-bat="4">
+          <h3>Com a Tempi, o buraco não chega a abrir.</h3>
+          <p>A parcela é ajustada ao mês de quem paga antes do atraso. Cada parcela que cabe é um buraco a menos.</p>
+        </article>
+        <article class="eng-bat" data-bat="5">
+          <p class="eng-virada">A cobrança chega depois do problema. A Tempi chega antes<span class="ancora ancora-ponto" id="ancora-cenario"></span></p>
+          <p class="eng-fontes">Fontes: Serasa, Mapa da Inadimplência (set/2026); IBGE, PIB de 2025; Lei Orçamentária de 2026 (Bolsa Família, R$ 158 bilhões). Comparações de ordem de grandeza.</p>
+        </article>
+      </div>
+    </div>
   </section>
 
   <!-- A HISTÓRIA DO RAFAEL: o gráfico fica parado e a história passa ao lado -->
@@ -155,50 +192,52 @@
     </div>
   </section>
 
-  <!-- PARA O CREDOR -->
-  <section class="sec sec-clara" id="credor" data-secao="credor">
+  <!-- PARA OS DOIS LADOS -->
+  <section class="sec sec-clara" id="valor" data-secao="valor">
     <div class="wrap">
       <div class="sec-head">
-        <p class="eyebrow"><span class="ancora ancora-eyebrow" id="ancora-credor"></span>Para o credor</p>
-        <h2>Mais parcelas em dia, com cobrança mais barata.</h2>
+        <p class="eyebrow"><span class="ancora ancora-eyebrow" id="ancora-valor"></span>Ganha quem paga, ganha quem empresta</p>
+        <h2>A parcela que cabe é bom negócio para os dois lados.</h2>
         <p>Começamos com fintechs de crédito e bancos digitais, na renegociação de dívidas e no empréstimo pessoal.</p>
       </div>
-      <div class="beneficios">
-        <div><h3>Pagamento em dia</h3><p>Menos ligações, menos régua de cobrança e menos assessoria para cada real recebido.</p></div>
-        <div><h3>Ação antes do atraso</h3><p>A cobrança tradicional age depois que a parcela vence. A Tempi chega antes, com um plano que o cliente consegue cumprir.</p></div>
-        <div><h3>Crédito para renda variável</h3><p>Com o fluxo de caixa à vista, dá para aprovar motoristas, autônomos e sazonais com risco controlado.</p></div>
-        <div><h3>Regra clara e explicável</h3><p>Ajuste previsto no contrato, total preservado e o motivo de cada parcela, para o cliente e para o auditor.</p></div>
+      <div class="lados">
+        <article class="lado">
+          <p class="lado-rot">Para quem paga</p>
+          <p class="lado-n">R$ 0</p>
+          <p class="lado-sub">de multa e juros de atraso no exemplo do Rafael. Ele paga os mesmos R$ 7.200, nos meses em que o dinheiro existe.</p>
+          <ul>
+            <li>Fica longe do rotativo e do nome negativado.</li>
+            <li>Sabe o motivo de cada valor e decide se aceita.</li>
+            <li>Se o aperto vai durar, recebe um novo plano antes do primeiro atraso.</li>
+            <li>Renda variável deixa de ser motivo para ter o crédito recusado.</li>
+          </ul>
+        </article>
+        <article class="lado">
+          <p class="lado-rot">Para quem empresta</p>
+          <p class="lado-n">+8 pontos</p>
+          <p class="lado-sub">em parcelas pagas em dia na nossa simulação (de 70,5% para 78,1%), com 10% menos contratos atrasando mais de 30 dias. O piloto vai medir isso com dados reais.</p>
+          <ul>
+            <li>Menos ligações, régua e assessoria para cada real recebido.</li>
+            <li>Um plano que o cliente consegue cumprir, oferecido antes do atraso.</li>
+            <li>Carteira que cresce entre motoristas, autônomos e sazonais, com risco controlado.</li>
+            <li>Regra prevista no contrato, total preservado e o motivo de cada parcela para o auditor.</li>
+          </ul>
+        </article>
+      </div>
+      <div class="impacto">
+        <h3>Impacto social</h3>
+        <p>Cada parcela que cabe é uma pessoa a menos negativada por causa de um mês ruim, e crédito justo para quem a parcela fixa deixa de fora.</p>
       </div>
     </div>
   </section>
 
-  <!-- ONDE ESTAMOS -->
-  <section class="sec" id="estagio" data-secao="estagio">
+  <!-- CONTATO -->
+  <section class="sec contato" id="contato" data-secao="contato">
     <div class="wrap">
-      <div class="sec-head">
-        <p class="eyebrow">Onde estamos</p>
-        <h2>Estágio 1: comprovar a tese<span class="ancora ancora-ponto" id="ancora-estagio"></span></h2>
-        <p>Antes de construir o produto, provamos cinco coisas. O progresso de cada uma fica no painel do time.</p>
-      </div>
-      <div class="estagio-grid">
-        <ul class="crit">
-          <li><div><b>Demanda</b><span>15+ entrevistas com gestores de risco e cobrança</span></div><em class="on">Em curso</em></li>
-          <li><div><b>Compromisso</b><span>Uma carta de intenção ou piloto com um credor</span></div><em>A seguir</em></li>
-          <li><div><b>Técnica</b><span>Previsão que acerta 80% dos meses em extratos reais</span></div><em class="on">Em curso</em></li>
-          <li><div><b>Jurídica</b><span>Pareceres jurídico e contábil sem bloqueio</span></div><em>A seguir</em></li>
-          <li><div><b>Produto</b><span>Novo plano melhor que o ajuste mensal na simulação</span></div><em>A seguir</em></li>
-        </ul>
-        <div class="feito">
-          <h3>Já construído</h3>
-          <ul>
-            <li>Protótipo com carteira sintética, simulador e demo</li>
-            <li>Conexão via Open Finance testada com extrato real</li>
-            <li>Piloto de dados com consentimento e pseudonimização</li>
-          </ul>
-          <a class="btn btn-ultra" href="https://claude.ai/artifact/H9YPn3V8WNTNzZRWQ6mgHj" target="_blank" rel="noopener">Abrir o painel da tese</a>
-          <small>Acesso restrito ao time da Tempi.</small>
-        </div>
-      </div>
+      <p class="eyebrow">Fale com a gente</p>
+      <h2>Vamos testar a Tempi na sua carteira<span class="ancora ancora-ponto" id="ancora-contato"></span></h2>
+      <p>Estamos conversando com fintechs de crédito e bancos digitais que querem receber em dia sem apertar o cliente.</p>
+      <a class="btn btn-ultra" href="mailto:stemarq.contato@gmail.com?subject=Tempi">stemarq.contato@gmail.com</a>
     </div>
   </section>
 </main>
@@ -214,6 +253,7 @@
   </div>
 </footer>
 
+<script src="cenario.js"></script>
 <script src="app.js"></script>
 <script src="intro.js"></script>
 </body>
