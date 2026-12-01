@@ -29,7 +29,7 @@ command -v tailscale >/dev/null || { echo "Tailscale não encontrado."; exit 1; 
 echo "1/5 ambiente Python"
 python3 -m venv .venv
 .venv/bin/pip install -q --upgrade pip
-.venv/bin/pip install -q "requests>=2.31" "numpy>=1.26"
+.venv/bin/pip install -q "requests>=2.31" "numpy>=1.26" "PyJWT[crypto]>=2.8"
 
 echo "2/5 permissões"
 mkdir -p dados_reais

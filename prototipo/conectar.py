@@ -27,15 +27,18 @@ consulta o servidor e, com --publico, a Pluggy avisa o servidor (webhook).
 Com --publico, sobe também o painel da responsável (porta 8601, só em 127.0.0.1). Ele gera e cancela
 convites e mostra em que pé está cada um. Fica fora do endereço público: no servidor, o Tailscale o
 publica só para a rede privada (tailscale serve --https=8443), e o painel exige o cabeçalho que o
-Tailscale põe nos acessos da rede.
+Tailscale põe nos acessos da rede. Pelo túnel da Cloudflare (painel.tempi.works), o painel exige o
+token do Cloudflare Access: assinatura RS256 com as chaves da equipe, aud, iss, validade e um e-mail
+da lista. A configuração fica no .env (TEMPI_ACCESS_AUD, TEMPI_ACCESS_EQUIPE, TEMPI_ACCESS_EMAILS).
 
-Só biblioteca padrão, além do que o protótipo já usa.
+Só biblioteca padrão, além do que o protótipo já usa (e PyJWT[crypto] para o token do Access).
 """
 
 import argparse
 import csv
 import hashlib
 import json
+import os
 import re
 import secrets
 import threading
@@ -508,9 +511,49 @@ class Handler(SimpleHTTPRequestHandler):
         return self._json(404, {"erro": "não encontrado"})
 
 
+class AcessoCloudflare:
+    """Confere o token que o Cloudflare Access põe em cada acesso ao painel pelo túnel."""
+
+    def __init__(self, aud: str, equipe: str, emails, chaves=None):
+        import jwt  # só o painel pelo túnel precisa; o modo presencial roda sem PyJWT
+
+        self._jwt = jwt
+        self.aud, self.equipe = aud, equipe.rstrip("/")
+        self.emails = {e.strip().lower() for e in emails if e.strip()}
+        # as chaves giram na Cloudflare; o cliente guarda por 1 h e busca de novo se o kid for novo
+        self.chaves = chaves or jwt.PyJWKClient(f"{self.equipe}/cdn-cgi/access/certs", lifespan=3600, timeout=10)
+
+    @classmethod
+    def do_ambiente(cls):
+        aud = os.environ.get("TEMPI_ACCESS_AUD", "").strip()
+        equipe = os.environ.get("TEMPI_ACCESS_EQUIPE", "").strip()
+        emails = os.environ.get("TEMPI_ACCESS_EMAILS", "").split(",")
+        if not (aud and equipe.startswith("https://") and any(e.strip() for e in emails)):
+            return None
+        return cls(aud, equipe, emails)
+
+    def email(self, token: str | None) -> str | None:
+        """E-mail de quem entrou, ou None se o token faltar ou não valer."""
+        if not token:
+            return None
+        try:
+            chave = self.chaves.get_signing_key_from_jwt(token).key
+            dados = self._jwt.decode(token, chave, algorithms=["RS256"], audience=self.aud,
+                                     issuer=self.equipe, options={"require": ["exp", "iss", "aud"]})
+        except Exception:  # assinatura, aud, iss, validade, chave desconhecida ou rede: recusa
+            return None
+        email = dados.get("email")
+        if not isinstance(email, str) or email.strip().lower() not in self.emails:
+            return None
+        return email.strip().lower()
+
+
 class PainelHandler(SimpleHTTPRequestHandler):
-    """Painel da responsável. Só escuta em 127.0.0.1 e só atende quem chega pela rede do Tailscale."""
+    """Painel da responsável. Só escuta em 127.0.0.1 e só atende quem chega pela rede do Tailscale
+    ou pelo túnel da Cloudflare com o token do Access."""
     servidor: Servidor = None
+    acesso: AcessoCloudflare | None = None
+    quem: str | None = None
 
     def log_message(self, fmt, *args):
         pass
@@ -526,10 +569,22 @@ class PainelHandler(SimpleHTTPRequestHandler):
     _corpo = Handler._corpo
 
     def _permitido(self) -> bool:
-        # o tailscale serve põe este cabeçalho em todo acesso da rede privada; o Funnel não
-        if not self.headers.get("Tailscale-User-Login"):
-            self._json(403, {"erro": "Painel só pela rede do Tailscale."})
+        # A Cloudflare sempre põe estes cabeçalhos no que passa pelo túnel, e repassa qualquer
+        # cabeçalho que a pessoa mandar. Então, vindo dela, só vale o token do Access, nunca o do Tailscale.
+        if any(self.headers.get(h) for h in ("Cf-Ray", "Cf-Connecting-IP", "Cf-Access-Jwt-Assertion")):
+            email = self.acesso.email(self.headers.get("Cf-Access-Jwt-Assertion")) if self.acesso else None
+            if not email:
+                self._json(403, {"erro": "Acesso não autorizado."})
+                return False
+            self.quem = email
+            return True
+        # o tailscale serve põe este cabeçalho em todo acesso da rede privada (e apaga o que vier de
+        # fora); o Funnel não chega a esta porta
+        login = self.headers.get("Tailscale-User-Login")
+        if not login:
+            self._json(403, {"erro": "Painel só pela rede do Tailscale ou pelo Cloudflare Access."})
             return False
+        self.quem = login
         return True
 
     def _mesma_origem(self) -> bool:
@@ -611,9 +666,13 @@ def main():
         print(f"Endereço público: {publico} (só abre com link de convite)")
         if args.painel:
             PainelHandler.servidor = Handler.servidor
+            pluggy.carregar_env(RAIZ / ".env")
+            PainelHandler.acesso = AcessoCloudflare.do_ambiente()
             painel = ThreadingHTTPServer(("127.0.0.1", args.painel), partial(PainelHandler, directory=str(PAINEL)))
             threading.Thread(target=painel.serve_forever, daemon=True).start()
             print(f"Painel em http://127.0.0.1:{args.painel} (pela rede: tailscale serve --https=8443 {args.painel})")
+            if PainelHandler.acesso:
+                print(f"  e pelo túnel com Cloudflare Access ({len(PainelHandler.acesso.emails)} e-mails liberados)")
     elif not args.sem_navegador:
         webbrowser.open(local)
     try:

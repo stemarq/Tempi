@@ -5,6 +5,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
 import unittest.mock
 import urllib.error
@@ -16,6 +17,13 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import conectar  # noqa: E402
+
+try:
+    import cryptography  # noqa: F401
+    import jwt  # noqa: F401
+    TEM_JWT = True
+except ImportError:
+    TEM_JWT = False
 
 ITEM = "12345678-1234-1234-1234-123456789abc"
 CONSENT = {"termo": True, "uso": True, "ia": False, "perfil": "aplicativo"}
@@ -402,6 +410,126 @@ class TestPainel(Base):
         self.assertEqual((st, r["arquivos"], r["conexoes"]), (200, 0, 0))
         self.assertEqual(self.admin("/api/excluir", {"c": "naoexiste-naoexiste"})[0], 404)
         self.assertEqual(self.admin("/api/excluir", {"c": "x"}, rede=False)[0], 403)
+
+
+class ChavesFalsas:
+    """Faz o papel das chaves públicas da equipe no Cloudflare Access, sem rede."""
+
+    def __init__(self, chaves):
+        self.chaves = chaves  # kid -> chave pública
+
+    def get_signing_key_from_jwt(self, token):
+        import jwt
+        kid = jwt.get_unverified_header(token).get("kid")
+        if kid not in self.chaves:
+            raise jwt.PyJWKClientError(f"kid desconhecido: {kid}")
+        return types.SimpleNamespace(key=self.chaves[kid])
+
+
+@unittest.skipUnless(TEM_JWT, "precisa de PyJWT[crypto]")
+class TestPainelAccess(TestPainel):
+    AUD = "aud-de-teste-0123456789abcdef"
+    EQUIPE = "https://equipe-teste.cloudflareaccess.com"
+
+    def setUp(self):
+        super().setUp()
+        from cryptography.hazmat.primitives.asymmetric import rsa
+        self.privada = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        self.outra = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        conectar.PainelHandler.acesso = conectar.AcessoCloudflare(
+            self.AUD, self.EQUIPE + "/", ["Responsavel@Exemplo.dev", " segunda@exemplo.dev "],
+            chaves=ChavesFalsas({"k1": self.privada.public_key()}))
+
+    def tearDown(self):
+        conectar.PainelHandler.acesso = None
+        super().tearDown()
+
+    def token(self, chave=None, kid="k1", alg="RS256", **mudar):
+        import jwt
+        agora = int(time.time())
+        dados = {"aud": [self.AUD], "iss": self.EQUIPE, "email": "responsavel@exemplo.dev",
+                 "iat": agora, "nbf": agora, "exp": agora + 600, "sub": "abc"}
+        dados.update(mudar)
+        dados = {k: v for k, v in dados.items() if v is not None}
+        return jwt.encode(dados, chave or self.privada, algorithm=alg, headers={"kid": kid})
+
+    def pelo_tunel(self, caminho, token=None, corpo=None, extra=None):
+        h = {"Content-Type": "application/json", "Cf-Ray": "8f00000000000000-GRU",
+             "Cf-Connecting-IP": "203.0.113.7", **(extra or {})}
+        if token:
+            h["Cf-Access-Jwt-Assertion"] = token
+        dados = json.dumps(corpo).encode() if corpo is not None else None
+        req = urllib.request.Request(self.url_painel + caminho, dados, h)
+        try:
+            with urllib.request.urlopen(req) as r:
+                return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read())
+
+    def test_token_valido_entra(self):
+        st, r = self.pelo_tunel("/api/convites", self.token())
+        self.assertEqual(st, 200)
+        st, r = self.pelo_tunel("/api/convites", self.token(email="SEGUNDA@exemplo.dev"), {"n": 1})
+        self.assertEqual(st, 200)
+        self.assertEqual(len(r["criados"]), 1)
+
+    def test_sem_cabecalho_recusa(self):
+        self.assertEqual(self.pelo_tunel("/api/convites")[0], 403)
+        self.assertEqual(self.pelo_tunel("/api/convites", corpo={"n": 1})[0], 403)
+
+    def test_aud_errado_recusa(self):
+        self.assertEqual(self.pelo_tunel("/api/convites", self.token(aud=["outro-aud"]))[0], 403)
+        self.assertEqual(self.pelo_tunel("/api/convites", self.token(aud=None))[0], 403)
+
+    def test_expirado_recusa(self):
+        passado = int(time.time()) - 3600
+        self.assertEqual(self.pelo_tunel("/api/convites", self.token(iat=passado - 60, nbf=passado - 60, exp=passado))[0], 403)
+        self.assertEqual(self.pelo_tunel("/api/convites", self.token(exp=None))[0], 403)
+
+    def test_assinatura_falsa_recusa(self):
+        # assinado com outra chave, mas dizendo ser a chave da equipe
+        self.assertEqual(self.pelo_tunel("/api/convites", self.token(chave=self.outra))[0], 403)
+        # token da equipe com o conteúdo trocado depois de assinado
+        cab, _, ass = self.token().split(".")
+        _, corpo, _ = self.token(email="segunda@exemplo.dev", aud=["x"]).split(".")
+        self.assertEqual(self.pelo_tunel("/api/convites", f"{cab}.{corpo}.{ass}")[0], 403)
+        # sem assinatura (alg none) e com chave desconhecida
+        import jwt
+        sem = jwt.encode({"aud": self.AUD, "iss": self.EQUIPE, "email": "responsavel@exemplo.dev",
+                          "exp": int(time.time()) + 600}, None, algorithm="none", headers={"kid": "k1"})
+        self.assertEqual(self.pelo_tunel("/api/convites", sem)[0], 403)
+        self.assertEqual(self.pelo_tunel("/api/convites", self.token(chave=self.outra, kid="k9"))[0], 403)
+        self.assertEqual(self.pelo_tunel("/api/convites", "isto.nao.e-um-token")[0], 403)
+
+    def test_iss_ou_email_errado_recusa(self):
+        self.assertEqual(self.pelo_tunel("/api/convites", self.token(iss="https://outra.cloudflareaccess.com"))[0], 403)
+        self.assertEqual(self.pelo_tunel("/api/convites", self.token(email="intruso@exemplo.dev"))[0], 403)
+        self.assertEqual(self.pelo_tunel("/api/convites", self.token(email=None))[0], 403)
+
+    def test_cabecalho_do_tailscale_pelo_tunel_nao_vale(self):
+        extra = {"Tailscale-User-Login": "responsavel@exemplo.dev"}
+        self.assertEqual(self.pelo_tunel("/api/convites", extra=extra)[0], 403)
+        self.assertEqual(self.pelo_tunel("/api/convites", corpo={"n": 1}, extra=extra)[0], 403)
+        self.assertEqual(self.pelo_tunel("/api/convites", self.token(aud=["x"]), extra=extra)[0], 403)
+
+    def test_sem_access_configurado_recusa_o_tunel(self):
+        t = self.token()
+        conectar.PainelHandler.acesso = None
+        self.assertEqual(self.pelo_tunel("/api/convites", t)[0], 403)
+
+    def test_tailscale_continua_entrando(self):
+        self.assertEqual(self.admin("/api/convites")[0], 200)
+
+    def test_configuracao_pelo_ambiente(self):
+        env = {"TEMPI_ACCESS_AUD": self.AUD, "TEMPI_ACCESS_EQUIPE": self.EQUIPE,
+               "TEMPI_ACCESS_EMAILS": "a@exemplo.dev, b@exemplo.dev"}
+        with unittest.mock.patch.dict("os.environ", env, clear=False):
+            a = conectar.AcessoCloudflare.do_ambiente()
+        self.assertEqual(a.emails, {"a@exemplo.dev", "b@exemplo.dev"})
+        self.assertEqual(a.equipe, self.EQUIPE)
+        for faltando in ("TEMPI_ACCESS_AUD", "TEMPI_ACCESS_EQUIPE", "TEMPI_ACCESS_EMAILS"):
+            with unittest.mock.patch.dict("os.environ", {**env, faltando: ""}, clear=False):
+                self.assertIsNone(conectar.AcessoCloudflare.do_ambiente())
 
 
 if __name__ == "__main__":
