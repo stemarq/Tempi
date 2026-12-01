@@ -7,6 +7,19 @@ from pathlib import Path
 from . import extrato, pluggy
 from .pseudonimizar import Pseudonimizador, carregar_chave
 
+# Perfil de renda declarado pelo participante (só a categoria, nunca valores). Serve para as cotas do piloto.
+PERFIS = {
+    "clt": "Salário fixo (CLT, servidor, estágio)",
+    "aplicativo": "Aplicativo ou entregas (Uber, iFood, 99...)",
+    "comissao": "Comissão ou vendas",
+    "autonomo": "Autônomo, MEI ou bicos",
+    "sazonal": "Renda de temporada (turismo, safra, eventos...)",
+    "estudante": "Bolsa, mesada ou ajuda da família",
+    "aposentado": "Aposentadoria ou benefício",
+    "outro": "Outro",
+}
+RENDA_VARIAVEL = {"aplicativo", "comissao", "autonomo", "sazonal"}
+
 
 def juntar(a: dict, b: dict) -> dict:
     """Junta dois downloads pseudonimizados da mesma pessoa (bancos diferentes)."""
@@ -19,10 +32,11 @@ def juntar(a: dict, b: dict) -> dict:
     return a
 
 
-def processar(cli: pluggy.Pluggy, item_id: str, opcoes: dict, pasta: Path, sandbox: bool = False) -> dict:
+def processar(cli: pluggy.Pluggy, item_id: str, opcoes: dict, pasta: Path, sandbox: bool = False,
+              limite_s: int = 600) -> dict:
     """Espera a coleta, baixa, pseudonimiza e grava. Devolve um resumo para mostrar."""
     SANDBOX, PASTA = sandbox, pasta
-    cli.esperar_item(item_id, mfa="123456" if SANDBOX else None)
+    cli.esperar_item(item_id, mfa="123456" if SANDBOX else None, limite_s=limite_s)
     bruto = cli.baixar(item_id, meses=12)
     p = Pseudonimizador(carregar_chave())
     codigo = p.participante(bruto)
@@ -40,7 +54,15 @@ def processar(cli: pluggy.Pluggy, item_id: str, opcoes: dict, pasta: Path, sandb
         if novo:
             w.writerow(["participante", "momento", "conexao", "ia_pseudonimizada", "quer_analise", "sandbox"])
         w.writerow([codigo, datetime.now().isoformat(timespec="seconds"), p.letras("conta", item_id, 12),
-                    opcoes["ia"], opcoes["analise"], SANDBOX])
+                    opcoes["ia"], False, SANDBOX])  # quer_analise: opção retirada, coluna mantida pelo formato
+    if opcoes.get("perfil"):
+        arq = PASTA / "perfis.csv"
+        novo = not arq.exists()
+        with arq.open("a", newline="", encoding="utf-8") as f:
+            w = csv.writer(f)
+            if novo:
+                w.writerow(["participante", "perfil", "sandbox"])
+            w.writerow([codigo, opcoes["perfil"], SANDBOX])
 
     ex = extrato.montar([dados])
     return {"codigo": codigo, "contas": len(dados["contas"]), "meses": ex.meses,

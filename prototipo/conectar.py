@@ -1,104 +1,537 @@
-"""Página para participantes do piloto conectarem as contas via Open Finance.
+"""Página para participantes do piloto conectarem as contas via Open Finance, no computador ou no celular.
 
-Rodar no computador da responsável (os dados ficam só nele):
-    streamlit run conectar.py                 # contas reais (exige "dados reais" liberado na Pluggy)
-    streamlit run conectar.py -- --sandbox    # teste com o Pluggy Bank (user-ok / password-ok)
+Os dados ficam só no computador da responsável. Dois jeitos de usar:
 
-Fluxo: o participante confirma o termo, abre o widget oficial da Pluggy, escolhe
-o banco e autoriza no app dele. Ao terminar, a página baixa o extrato,
-pseudonimiza na memória e grava só a versão com códigos em dados_reais/.
-Nomes e CPF não são pedidos nem guardados; o participante recebe um código para
-pedir a exclusão depois.
+1. Presencial, no computador da responsável:
+       python conectar.py --sandbox      # teste com o Pluggy Bank (user-ok / password-ok / 123456)
+       python conectar.py                # contas reais (exige "dados reais" liberado na Pluggy)
+   Abre em http://localhost:8600. Cada pessoa ganha uma sessão nova ao abrir a página.
+
+2. Pelo celular de cada participante, de onde ela estiver:
+   a) Abra um túnel HTTPS para a porta 8600 (o servidor continua no seu computador):
+          cloudflared tunnel --url http://localhost:8600     # endereço novo a cada vez
+          ngrok http --url=<seu-dominio>.ngrok-free.app 8600  # endereço fixo
+   b) Rode o servidor com o endereço público:
+          python conectar.py --publico https://<endereco-do-tunel>
+   c) Gere um link de convite por pessoa e mande para ela:
+          python conectar.py --publico https://<endereco-do-tunel> --convite 3
+   Com --publico, só entra quem tem um convite válido (14 dias). No celular, a autorização abre o
+   app do banco e a Pluggy devolve a pessoa para a página pelo endereço HTTPS. A página mostra o
+   andamento mesmo se for aberta de novo, porque o estado fica no servidor.
+
+Depois de cada banco conectado, o servidor baixa o extrato, pseudonimiza na memória e grava só a
+versão com códigos em dados_reais/ (tempi/fontes/coleta.py). A conexão é registrada por três
+caminhos, para não se perder na volta do app do banco: o widget avisa a página, a página de retorno
+consulta o servidor e, com --publico, a Pluggy avisa o servidor (webhook).
+
+Com --publico, sobe também o painel da responsável (porta 8601, só em 127.0.0.1). Ele gera e cancela
+convites e mostra em que pé está cada um. Fica fora do endereço público: no servidor, o Tailscale o
+publica só para a rede privada (tailscale serve --https=8443), e o painel exige o cabeçalho que o
+Tailscale põe nos acessos da rede.
+
+Só biblioteca padrão, além do que o protótipo já usa.
 """
 
-import sys
-from datetime import datetime
+import argparse
+import csv
+import hashlib
+import json
+import re
+import secrets
+import threading
+import traceback
+import webbrowser
+from datetime import datetime, timedelta
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-
-import streamlit as st
-import streamlit.components.v1 as components
+from urllib.parse import parse_qs, urlparse
 
 from tempi.fontes import pluggy
-from tempi.fontes.coleta import processar
+from tempi.fontes.coleta import PERFIS, processar
 
 RAIZ = Path(__file__).parent
+PAGINA = RAIZ / "conexao"
+PAINEL = RAIZ / "painel"
 PASTA = RAIZ / "dados_reais"
-SANDBOX = "--sandbox" in sys.argv
-widget = components.declare_component("widget_pluggy", path=str(RAIZ / "tempi" / "fontes" / "widget_pluggy"))
-
-st.set_page_config(page_title="Tempi · Conectar conta", page_icon="🔗", layout="centered")
-
-
-@st.cache_resource
-def api() -> pluggy.Pluggy:
-    pluggy.carregar_env(RAIZ / ".env")
-    return pluggy.Pluggy()
+CONVITES = PASTA / "convites.json"
+VALIDADE_CONVITE = timedelta(days=14)
+ESPERA_BANCO_S = 1200          # no celular a pessoa pode demorar no app do banco
+RE_ITEM = re.compile(r"^[0-9a-fA-F-]{36}$")
+RE_CONVITE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
+RE_CODIGO = re.compile(r"^[A-Za-z0-9]{4,32}$")
+TRAVA_CONVITES = threading.Lock()  # convites.json é lido e regravado por várias threads
 
 
-# ---------------- página ----------------
+def id_cliente(convite: str) -> str:
+    """O que vai para a Pluggy como clientUserId: um resumo do convite, não o convite."""
+    return hashlib.sha256(convite.encode()).hexdigest()[:24]
 
-st.title("Conectar sua conta")
-if SANDBOX:
-    st.warning("Modo de teste: use o **Pluggy Bank**, usuário `user-ok`, senha `password-ok`, código `123456`.")
 
-st.markdown(
-    "Obrigado por participar do piloto da **Tempi**. Seus extratos vão ajudar a treinar a IA que prevê "
-    "quanto sobra do dinheiro de alguém a cada mês. Ninguém recebe empréstimo, cobrança ou oferta por causa disso."
-)
+class Sessao:
+    def __init__(self, convite: str):
+        self.convite = convite
+        self.opcoes: dict | None = None          # consentimento e perfil
+        self.itens: dict[str, dict] = {}         # item_id -> {"nome", "estado", "ordem"}
+        self.codigo: str | None = None
+        self.faltam: list = []
 
-with st.expander("Resumo do termo de consentimento", expanded=False):
-    st.markdown("""
-- **Uso:** só treinar e testar o modelo de IA. Nada de venda, crédito, cobrança ou publicidade.
-- **Coleta:** pelo Open Finance, via Pluggy. Você autoriza no app do seu banco e o acesso é **só leitura**.
-- **Proteção:** seu nome, os nomes e CPFs de quem transaciona com você e as descrições são trocados por códigos
-  **antes** de qualquer coisa ser gravada. Os dados ficam num computador só.
-- **Prazo:** no máximo 6 meses de teste; tudo é apagado em até 30 dias depois do fim.
-- **Saída:** avise quando quiser, sem motivo, ou corte o acesso no app do seu banco.
-""")
+    def estado(self) -> dict:
+        bancos = sorted(self.itens.values(), key=lambda i: i["ordem"])
+        return {"valido": True, "consentiu": self.opcoes is not None,
+                "bancos": [{"nome": b["nome"] or "Banco", "estado": b["estado"]} for b in bancos],
+                "codigo": self.codigo, "faltam": self.faltam}
 
-st.subheader("1. Seu consentimento")
-assinou = st.checkbox("Li e assinei o termo de consentimento do piloto.")
-ok_uso = st.checkbox("Autorizo o uso dos meus extratos, cartão e saldos para treinar e testar o modelo de IA.")
-ok_ia = st.checkbox("Autorizo o uso de assistentes de IA com dados pseudonimizados ou agregados. (opcional)")
-ok_analise = st.checkbox("Quero receber a análise do meu próprio mês. (opcional)")
 
-st.subheader("2. Conecte seus bancos")
-if not (assinou and ok_uso):
-    st.info("Marque as duas primeiras caixas para continuar.")
-    st.stop()
+class Servidor:
+    def __init__(self, sandbox: bool, publico: str | None):
+        self.sandbox, self.publico = sandbox, publico
+        self._api = None
+        self.trava = threading.RLock()
+        self.trava_coleta = threading.Lock()  # uma coleta por vez: o arquivo da pessoa é juntado em disco
+        self.sessoes: dict[str, Sessao] = {}
 
-st.markdown(
-    "Conecte **cada banco em que você recebe ou paga coisas no dia a dia**, um por vez. "
-    "Quanto mais completo, melhor a previsão. Você escolhe o banco, autoriza no app dele e volta para cá."
-)
+    def api(self) -> pluggy.Pluggy:
+        with self.trava:
+            if self._api is None:
+                pluggy.carregar_env(RAIZ / ".env")
+                self._api = pluggy.Pluggy()
+            return self._api
 
-if "token" not in st.session_state or st.session_state.get("token_em", 0) < datetime.now().timestamp() - 25 * 60:
-    st.session_state.token = api().connect_token()
-    st.session_state.token_em = datetime.now().timestamp()
+    # ---------- convites e sessões ----------
 
-resposta = widget(token=st.session_state.token, sandbox=SANDBOX, key="widget", default=None)
+    def sessao(self, convite: str | None, criar_local: bool = False) -> Sessao | None:
+        with self.trava:
+            if not convite and criar_local and not self.publico:
+                convite = secrets.token_urlsafe(16)
+                self.sessoes[convite] = Sessao(convite)
+                return self.sessoes[convite]
+            if not convite or not RE_CONVITE.match(convite):
+                return None
+            if convite in self.sessoes:
+                return self.sessoes[convite]
+            if self.publico and convite_valido(convite):
+                s = self.sessoes[convite] = Sessao(convite)
+                dados = ler_convites()[convite]
+                s.opcoes = dados.get("opcoes")  # o servidor pode ter reiniciado
+                s.codigo = dados.get("codigo")
+                if not dados.get("aberto"):
+                    alterar_convite(convite, aberto=agora())
+                return s
+            return None
 
-if resposta and resposta.get("momento") != st.session_state.get("ultimo"):
-    st.session_state.ultimo = resposta.get("momento")
-    st.session_state.pop("token", None)  # um token por conexão
-    if resposta.get("ok") and resposta.get("item_id"):
-        with st.spinner("Baixando e protegendo seus dados... pode levar alguns minutos."):
+    def por_cliente(self, cliente: str) -> Sessao | None:
+        with self.trava:
+            for s in self.sessoes.values():
+                if id_cliente(s.convite) == cliente:
+                    return s
+            # o servidor reiniciou: procura nos convites
+            for c in ler_convites():
+                if id_cliente(c) == cliente and convite_valido(c):
+                    return self.sessao(c)
+        return None
+
+    def andamento(self, convite: str) -> str | None:
+        """Estado ao vivo, que só existe na memória: há banco sendo baixado agora?"""
+        with self.trava:
+            s = self.sessoes.get(convite)
+            if s and any(i["estado"] == "processando" for i in s.itens.values()):
+                return "conectando"
+            if s and s.itens and all(i["estado"] == "erro" for i in s.itens.values()):
+                return "erro"
+        return None
+
+    def cancelar(self, convite: str) -> bool:
+        with self.trava:
+            self.sessoes.pop(convite, None)
+        return alterar_convite(convite, cancelado=agora())
+
+    def excluir(self, convite: str) -> dict | None:
+        """Pedido de exclusão: apaga as conexões na Pluggy e tudo o que temos da pessoa.
+
+        Fica só a prova: a linha do consentimento (consentimentos.csv) e a da exclusão (exclusoes.csv),
+        as duas só com o código.
+        """
+        if convite not in ler_convites():
+            return None
+        with self.trava:  # o link para de funcionar na hora
+            s = self.sessoes.pop(convite, None)
+            itens_memoria = list(s.itens) if s else []
+        alterar_convite(convite, cancelado=agora())
+        with self.trava_coleta:  # espera a coleta em andamento terminar, para não sobrar arquivo
+            dados = ler_convites()[convite]
+            codigo = dados.get("codigo") or (s.codigo if s else None)
+            itens = sorted(set(dados.get("itens") or []) | set(itens_memoria))
+            falhas, conexoes = [], 0
+            for item in itens:
+                try:
+                    conexoes += 1 if self.api().apagar_item(item) else 0
+                except Exception:
+                    traceback.print_exc()
+                    falhas.append(item)
+            arquivos = apagar_dados(codigo) if codigo else 0
+            registrar_exclusao(codigo, conexoes, len(falhas))
+            with TRAVA_CONVITES:  # do convite fica só o que mostra que ele existiu e foi excluído
+                convites = ler_convites()
+                antigo = convites[convite]
+                convites[convite] = {"criado": antigo["criado"], "expira": antigo["expira"],
+                                     "cancelado": antigo.get("cancelado") or agora(), "excluido": agora()}
+                if falhas:
+                    convites[convite]["itens"] = falhas  # para tentar de novo
+                _gravar(convites)
+        return {"codigo": codigo, "arquivos": arquivos, "conexoes": conexoes, "falhas": len(falhas)}
+
+    # ---------- coleta ----------
+
+    def registrar(self, s: Sessao, item_id: str, nome: str | None = None) -> None:
+        """Começa a baixar o banco em segundo plano. Chamado pela página e pelo webhook; repete sem efeito."""
+        with self.trava:
+            if item_id in s.itens:
+                if nome and not s.itens[item_id]["nome"]:
+                    s.itens[item_id]["nome"] = nome
+                return
+            if s.opcoes is None:
+                return
+            s.itens[item_id] = {"nome": nome, "estado": "processando", "ordem": len(s.itens)}
+            if self.publico:  # para poder apagar a conexão na Pluggy se a pessoa pedir exclusão
+                alterar_convite(s.convite, itens=list(s.itens))
+        threading.Thread(target=self._coletar, args=(s, item_id), daemon=True).start()
+
+    def _coletar(self, s: Sessao, item_id: str) -> None:
+        try:
+            if not s.itens[item_id]["nome"]:
+                s.itens[item_id]["nome"] = ((self.api().item(item_id).get("connector") or {}).get("name"))
+            with self.trava_coleta:
+                if self.sessoes.get(s.convite) is not s:  # excluída ou cancelada enquanto esperava
+                    return
+                r = processar(self.api(), item_id, s.opcoes, PASTA, self.sandbox, limite_s=ESPERA_BANCO_S)
+                with self.trava:
+                    s.codigo, s.faltam = r["codigo"], r["faltam"]
+                    s.itens[item_id]["estado"] = "ok"
+                    bancos = [i["nome"] or "Banco" for i in s.itens.values() if i["estado"] == "ok"]
+                if self.publico:  # para o painel: o código da pessoa e quais bancos entraram
+                    alterar_convite(s.convite, codigo=r["codigo"], bancos=bancos, concluido=agora())
+        except Exception:
+            traceback.print_exc()  # só no console da responsável
+            with self.trava:
+                s.itens[item_id]["estado"] = "erro"
+
+    def webhook(self, item_id: str) -> None:
+        try:
+            item = self.api().item(item_id)
+            s = self.por_cliente(item.get("clientUserId") or "")
+            if s:
+                self.registrar(s, item_id, (item.get("connector") or {}).get("name"))
+        except Exception:
+            traceback.print_exc()
+
+
+def agora() -> str:
+    return datetime.now().isoformat(timespec="seconds")
+
+
+def ler_convites() -> dict:
+    return json.loads(CONVITES.read_text(encoding="utf-8")) if CONVITES.exists() else {}
+
+
+def _gravar(convites: dict) -> None:
+    PASTA.mkdir(exist_ok=True)
+    tmp = CONVITES.with_suffix(".tmp")
+    tmp.write_text(json.dumps(convites, indent=1, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(CONVITES)  # troca de uma vez: nunca fica um arquivo pela metade
+
+
+def alterar_convite(convite: str, **campos) -> bool:
+    with TRAVA_CONVITES:
+        convites = ler_convites()
+        if convite not in convites:
+            return False
+        convites[convite].update(campos)
+        _gravar(convites)
+        return True
+
+
+def convite_valido(convite: str) -> bool:
+    c = ler_convites().get(convite)
+    return bool(c) and not c.get("cancelado") and datetime.fromisoformat(c["expira"]) > datetime.now()
+
+
+def guardar_opcoes(convite: str, opcoes: dict) -> None:
+    """Consentimento e perfil do convite (sem dado pessoal), para sobreviver a um reinício do servidor."""
+    alterar_convite(convite, opcoes=opcoes, consentiu=agora())
+
+
+def criar_convites(n: int, rotulo: str | None = None) -> list[str]:
+    novos = [secrets.token_urlsafe(16) for _ in range(n)]
+    criado = datetime.now()
+    with TRAVA_CONVITES:
+        convites = ler_convites()
+        for i, c in enumerate(novos, 1):
+            convites[c] = {"criado": criado.isoformat(timespec="seconds"),
+                           "expira": (criado + VALIDADE_CONVITE).isoformat(timespec="seconds")}
+            if rotulo:
+                convites[c]["rotulo"] = rotulo if n == 1 else f"{rotulo} {i}"
+        _gravar(convites)
+    return novos
+
+
+def apagar_dados(codigo: str) -> int:
+    """Apaga os extratos da pessoa e as linhas dela nas tabelas. Devolve quantos arquivos saíram."""
+    if not RE_CODIGO.match(codigo):
+        return 0
+    n = 0
+    for padrao in (f"participante_{codigo}*.json", f"sandbox_{codigo}*.json"):
+        for arq in PASTA.glob(padrao):
+            arq.unlink()
+            n += 1
+    for tabela in [PASTA / "perfis.csv", *sorted((PASTA / "avaliacao").glob("*.csv"))]:
+        if not tabela.exists():
+            continue
+        with tabela.open(newline="", encoding="utf-8") as f:
+            linhas = list(csv.reader(f))
+        if not linhas:
+            continue
+        resto = [linhas[0]] + [l for l in linhas[1:] if codigo not in l]
+        if len(resto) < len(linhas):
+            with tabela.open("w", newline="", encoding="utf-8") as f:
+                csv.writer(f).writerows(resto)
+    return n
+
+
+def registrar_exclusao(codigo: str | None, conexoes: int, falhas: int) -> None:
+    arq = PASTA / "exclusoes.csv"
+    novo = not arq.exists()
+    PASTA.mkdir(exist_ok=True)
+    with arq.open("a", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        if novo:
+            w.writerow(["participante", "momento", "conexoes_pluggy_apagadas", "conexoes_com_falha"])
+        w.writerow([codigo or "", agora(), conexoes, falhas])
+
+
+def situacao(convite: str, dados: dict, srv: "Servidor") -> str:
+    if dados.get("excluido"):
+        return "excluido"
+    if dados.get("cancelado"):
+        return "cancelado"
+    if dados.get("codigo"):
+        return "concluido"
+    ao_vivo = srv.andamento(convite)
+    if ao_vivo:
+        return ao_vivo
+    if datetime.fromisoformat(dados["expira"]) <= datetime.now():
+        return "vencido"
+    if dados.get("opcoes"):
+        return "consentiu"
+    if dados.get("aberto"):
+        return "abriu"
+    return "novo"
+
+
+def consentimento_ok(corpo: dict) -> bool:
+    return corpo.get("termo") is True and corpo.get("uso") is True and corpo.get("perfil") in PERFIS
+
+
+class Handler(SimpleHTTPRequestHandler):
+    servidor: Servidor = None  # definido em main()
+
+    def log_message(self, fmt, *args):  # sem convites, ids nem detalhes no console
+        if self.path.startswith("/api/"):
+            print(f"  {self.command} {self.path.split('?')[0]} -> {args[1] if len(args) > 1 else ''}")
+
+    def end_headers(self):
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")  # o convite está na URL
+        self.send_header("X-Content-Type-Options", "nosniff")
+        super().end_headers()
+
+    def _json(self, codigo: int, dados: dict) -> None:
+        corpo = json.dumps(dados, ensure_ascii=False).encode("utf-8")
+        self.send_response(codigo)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(corpo)))
+        self.end_headers()
+        self.wfile.write(corpo)
+
+    def _corpo(self) -> dict:
+        n = int(self.headers.get("Content-Length") or 0)
+        try:
+            dados = json.loads(self.rfile.read(min(n, 20_000)) or b"{}")
+            return dados if isinstance(dados, dict) else {}
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            return {}
+
+    def do_GET(self):
+        url = urlparse(self.path)
+        srv = self.servidor
+        if url.path == "/api/config":
+            return self._json(200, {"sandbox": srv.sandbox, "perfis": PERFIS, "publico": bool(srv.publico)})
+        if url.path == "/api/estado":
+            s = srv.sessao((parse_qs(url.query).get("c") or [""])[0])
+            return self._json(200, s.estado() if s else {"valido": False})
+        return super().do_GET()
+
+    def do_POST(self):
+        corpo, srv = self._corpo(), self.servidor
+        if self.path == "/api/webhook":  # a Pluggy avisa: responde logo e confere em segundo plano
+            item = str(corpo.get("itemId") or "")
+            if RE_ITEM.match(item):
+                threading.Thread(target=srv.webhook, args=(item,), daemon=True).start()
+            return self._json(200, {"ok": True})
+
+        if self.path == "/api/sessao":
+            s = srv.sessao(corpo.get("c"), criar_local=True)
+            if not s:
+                return self._json(403, {"valido": False, "erro": "Este link não vale mais."})
+            return self._json(200, dict(s.estado(), c=s.convite))
+
+        s = srv.sessao(corpo.get("c"))
+        if not s:
+            return self._json(403, {"erro": "Este link não vale mais. Peça um novo a quem te convidou."})
+
+        if self.path == "/api/token":
+            # quem volta do app do banco já consentiu nesta sessão: vale o que foi marcado antes
+            if consentimento_ok(corpo):
+                with srv.trava:
+                    s.opcoes = {"ia": corpo.get("ia") is True,
+                                "perfil": corpo["perfil"]}
+                    if srv.publico:
+                        guardar_opcoes(s.convite, s.opcoes)
+            elif s.opcoes is None:
+                return self._json(400, {"erro": "Falta o consentimento ou o perfil de renda."})
+            extra = {}
+            if srv.publico:
+                extra = {"oauth_redirect": f"{srv.publico}/?c={s.convite}", "webhook": f"{srv.publico}/api/webhook"}
             try:
-                st.session_state.resumo = processar(api(), resposta["item_id"], {"ia": ok_ia, "analise": ok_analise},
-                                                     PASTA, SANDBOX)
-            except Exception as e:  # mostra o erro sem detalhes do extrato
-                st.session_state.resumo = None
-                st.error(f"Não deu certo ao baixar os dados: {e}")
-    elif resposta.get("status") == "USER_AUTHORIZATION_PENDING":
-        st.info("Falta concluir a autorização no app do seu banco. Depois, conecte de novo aqui.")
-    else:
-        st.error(f"A conexão não foi concluída: {resposta.get('mensagem')}")
+                return self._json(200, {"token": srv.api().connect_token(id_cliente(s.convite), **extra)})
+            except Exception:
+                traceback.print_exc()
+                return self._json(502, {"erro": "Não conseguimos falar com a Pluggy. Tente de novo em instantes."})
 
-r = st.session_state.get("resumo")
-if r:
-    st.success(f"Pronto! Recebemos {r['transacoes']} transações de {r['contas']} conta(s), {r['meses']} meses.")
-    st.markdown(f"Seu código de participante: **{r['codigo']}**. Guarde-o para pedir seus dados ou a exclusão.")
-    if r["faltam"]:
-        st.warning("Vimos transferências suas vindas de outros bancos: **" + ", ".join(r["faltam"])
-                   + "**. Se puder, conecte também esses, pelo mesmo botão acima.")
-    st.caption("Para conectar outro banco, use o botão acima de novo.")
+        if self.path == "/api/item":
+            item = str(corpo.get("item_id") or "")
+            if not RE_ITEM.match(item):
+                return self._json(400, {"erro": "Pedido inválido."})
+            nome = corpo.get("nome") if isinstance(corpo.get("nome"), str) else None
+            srv.registrar(s, item, (nome or "")[:60] or None)
+            return self._json(200, s.estado())
+
+        return self._json(404, {"erro": "não encontrado"})
+
+
+class PainelHandler(SimpleHTTPRequestHandler):
+    """Painel da responsável. Só escuta em 127.0.0.1 e só atende quem chega pela rede do Tailscale."""
+    servidor: Servidor = None
+
+    def log_message(self, fmt, *args):
+        pass
+
+    def end_headers(self):
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        super().end_headers()
+
+    _json = Handler._json
+    _corpo = Handler._corpo
+
+    def _permitido(self) -> bool:
+        # o tailscale serve põe este cabeçalho em todo acesso da rede privada; o Funnel não
+        if not self.headers.get("Tailscale-User-Login"):
+            self._json(403, {"erro": "Painel só pela rede do Tailscale."})
+            return False
+        return True
+
+    def _mesma_origem(self) -> bool:
+        origem = self.headers.get("Origin")
+        if origem and urlparse(origem).netloc != self.headers.get("Host"):
+            self._json(403, {"erro": "Origem não permitida."})
+            return False
+        return True
+
+    def do_GET(self):
+        if not self._permitido():
+            return
+        if urlparse(self.path).path == "/api/convites":
+            srv, lista = self.servidor, []
+            for c, d in ler_convites().items():
+                lista.append({"c": c, "link": f"{srv.publico}/?c={c}", "rotulo": d.get("rotulo"),
+                              "criado": d.get("criado"), "expira": d.get("expira"),
+                              "situacao": situacao(c, d, srv), "codigo": d.get("codigo"),
+                              "bancos": d.get("bancos") or [],
+                              "tem_dados": bool(d.get("codigo") or d.get("itens") or d.get("opcoes")),
+                              "perfil": PERFIS.get((d.get("opcoes") or {}).get("perfil"))})
+            lista.sort(key=lambda x: x["criado"] or "", reverse=True)
+            return self._json(200, {"publico": srv.publico, "sandbox": srv.sandbox, "convites": lista})
+        return super().do_GET()
+
+    def do_POST(self):
+        if not (self._permitido() and self._mesma_origem()):
+            return
+        corpo = self._corpo()
+        if self.path == "/api/convites":
+            try:
+                n = max(1, min(int(corpo.get("n") or 1), 50))
+            except (TypeError, ValueError):
+                return self._json(400, {"erro": "Quantidade inválida."})
+            rotulo = str(corpo.get("rotulo") or "").strip()[:40] or None
+            return self._json(200, {"criados": criar_convites(n, rotulo)})
+        if self.path == "/api/excluir":
+            c = str(corpo.get("c") or "")
+            r = self.servidor.excluir(c) if RE_CONVITE.match(c) else None
+            if r is None:
+                return self._json(404, {"erro": "Convite não encontrado."})
+            return self._json(200, r)
+        if self.path == "/api/cancelar":
+            c = str(corpo.get("c") or "")
+            if not RE_CONVITE.match(c) or not self.servidor.cancelar(c):
+                return self._json(404, {"erro": "Convite não encontrado."})
+            return self._json(200, {"ok": True})
+        return self._json(404, {"erro": "não encontrado"})
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--sandbox", action="store_true", help="usa o Pluggy Bank (dados fictícios)")
+    ap.add_argument("--porta", type=int, default=8600)
+    ap.add_argument("--publico", help="endereço HTTPS do túnel, para participantes pelo celular")
+    ap.add_argument("--convite", type=int, metavar="N", help="cria N links de convite e sai")
+    ap.add_argument("--sem-navegador", action="store_true")
+    ap.add_argument("--painel", type=int, default=8601, metavar="PORTA",
+                    help="porta do painel da responsável (só com --publico; 0 desliga)")
+    args = ap.parse_args()
+    publico = (args.publico or "").rstrip("/") or None
+    if publico and not publico.startswith("https://"):
+        ap.error("--publico precisa começar com https:// (a Pluggy não aceita outro retorno do banco)")
+
+    if args.convite:
+        if not publico:
+            ap.error("--convite precisa de --publico, para montar o link")
+        print(f"Links de convite (valem {VALIDADE_CONVITE.days} dias, um por pessoa):")
+        for c in criar_convites(args.convite):
+            print(f"  {publico}/?c={c}")
+        print("Se o endereço do túnel mudar, o convite continua valendo: troque só o começo do link.")
+        return
+
+    Handler.servidor = Servidor(args.sandbox, publico)
+    httpd = ThreadingHTTPServer(("127.0.0.1", args.porta), partial(Handler, directory=str(PAGINA)))
+    local = f"http://localhost:{args.porta}"
+    print(f"Página de conexão em {local}{'  (SANDBOX)' if args.sandbox else ''}. Ctrl+C para parar.")
+    if publico:
+        print(f"Endereço público: {publico} (só abre com link de convite)")
+        if args.painel:
+            PainelHandler.servidor = Handler.servidor
+            painel = ThreadingHTTPServer(("127.0.0.1", args.painel), partial(PainelHandler, directory=str(PAINEL)))
+            threading.Thread(target=painel.serve_forever, daemon=True).start()
+            print(f"Painel em http://127.0.0.1:{args.painel} (pela rede: tailscale serve --https=8443 {args.painel})")
+    elif not args.sem_navegador:
+        webbrowser.open(local)
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()

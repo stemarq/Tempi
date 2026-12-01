@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Tempi · Piloto de dados</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sora:wght@600;700&family=Inter:wght@400;600&display=swap">
+<link rel="stylesheet" href="estilo.css">
+<script src="https://cdn.pluggy.ai/pluggy-connect/v2.3.1/pluggy-connect.js" defer></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+
+<header class="topo">
+  <div class="wrap topo-in">
+    <svg class="logo" viewBox="0 0 334 120" role="img" aria-label="Tempi"><g fill="none" stroke="#17133A" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"><path d="M17 18 V74 C17 85 22 90 33 90"/><path d="M7 42 H33"/><path d="M63 66 H111 A24 24 0 1 0 104 83"/><path d="M140 42 V90"/><path d="M140 62 C140 49 147 42 157 42 C167 42 174 49 174 60 V90"/><path d="M174 60 C174 49 181 42 191 42 C201 42 208 49 208 60 V90"/><path d="M240 42 V113"/><circle cx="264" cy="66" r="24"/><path d="M320 42 V90"/></g><circle cx="320" cy="14" r="10" fill="#4B2EFF"/></svg>
+    <span class="selo">Piloto de dados</span>
+  </div>
+</header>
+
+<div class="aviso-sandbox" id="aviso-sandbox" hidden>
+  Modo de teste. Use o <strong>Pluggy Bank</strong>: usuário <code>user-ok</code>, senha <code>password-ok</code>, código <code>123456</code>.
+</div>
+
+<main class="wrap">
+
+  <ol class="passos" id="passos" aria-label="Etapas">
+    <li data-passo="0">Início</li>
+    <li data-passo="1">Seus dados</li>
+    <li data-passo="2">Consentimento</li>
+    <li data-passo="3">Sua renda</li>
+    <li data-passo="4">Bancos</li>
+    <li data-passo="5">Pronto</li>
+  </ol>
+
+  <!-- 0. Boas-vindas -->
+  <section class="etapa" data-etapa="0">
+    <p class="eyebrow">Piloto de dados</p>
+    <h1>Ajude a Tempi a entender como o dinheiro entra e sai ao longo do mês</h1>
+    <p class="lead">A Tempi está criando uma IA que prevê quanto sobra do dinheiro de uma pessoa em cada mês, para que parcelas de empréstimo caibam no bolso de quem paga. Para saber se a previsão funciona, precisamos testá-la com extratos de verdade.</p>
+    <ul class="fatos">
+      <li><strong>Só leitura.</strong> Ninguém consegue mexer no seu dinheiro.</li>
+      <li><strong>Sem oferta.</strong> Você não recebe crédito, cobrança nem propaganda.</li>
+      <li><strong>Com prazo.</strong> Seus dados são apagados em até 30 dias depois do fim do piloto, ou antes, se você pedir.</li>
+    </ul>
+    <p class="nota">Leva uns 15 minutos. Tenha à mão o celular com o app dos bancos que você usa.</p>
+    <div class="acoes"><button class="btn" data-ir="1">Entender como usamos os dados</button></div>
+  </section>
+
+  <!-- 1. Como usamos os dados -->
+  <section class="etapa" data-etapa="1" hidden>
+    <p class="eyebrow">Antes de tudo</p>
+    <h2>Como usamos e protegemos seus dados</h2>
+
+    <div class="bloco">
+      <h3>Para que serve</h3>
+      <p>Só para <strong>treinar e testar</strong> a previsão. A IA olha os meses passados do seu extrato e tenta adivinhar quanto sobraria em cada mês. Depois comparamos com o que aconteceu de verdade. É assim que descobrimos onde ela erra.</p>
+    </div>
+
+    <div class="bloco">
+      <h3>O que não fazemos</h3>
+      <ul class="lista">
+        <li>Não oferecemos crédito, cobrança nem nenhum produto a você.</li>
+        <li>Não vendemos nem passamos seus dados a bancos, lojas ou anunciantes.</li>
+        <li>Não usamos os dados para decidir nada sobre você.</li>
+        <li>Não movimentamos dinheiro. O acesso é só para leitura.</li>
+      </ul>
+    </div>
+
+    <div class="bloco">
+      <h3>O que coletamos</h3>
+      <div class="duas">
+        <div>
+          <p class="rotulo">Dos últimos 12 meses</p>
+          <ul class="lista">
+            <li>Entradas e saídas das suas contas</li>
+            <li>Faturas do cartão de crédito</li>
+            <li>Saldos</li>
+            <li>Empréstimos que você já tem</li>
+          </ul>
+        </div>
+        <div>
+          <p class="rotulo">Nunca</p>
+          <ul class="lista">
+            <li>A senha do seu banco: ela fica entre você e o banco</li>
+            <li>Seu nome ou CPF digitados nesta página</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="bloco">
+      <h3>Como os dados chegam até nós</h3>
+      <p>Pelo <strong>Open Finance</strong>, o sistema do Banco Central para compartilhar dados bancários com a sua autorização. Você escolhe o banco, autoriza no app dele, e a <strong>Pluggy</strong>, empresa que faz essa conexão, entrega os dados à Tempi.</p>
+    </div>
+
+    <div class="bloco">
+      <h3>Como protegemos</h3>
+      <p>Assim que os dados chegam, e <strong>antes de qualquer coisa ser gravada</strong>, tiramos o que identifica você e as pessoas com quem você troca dinheiro. Por exemplo, uma transação:</p>
+      <div class="exemplo" role="table" aria-label="Exemplo de transação antes e depois da proteção">
+        <div class="ex-linha ex-cab" role="row">
+          <span role="columnheader"></span><span role="columnheader">Descrição</span><span role="columnheader">Quem enviou</span><span role="columnheader">Documento</span><span role="columnheader">Valor e data</span>
+        </div>
+        <div class="ex-linha" role="row">
+          <span class="ex-rot" role="rowheader">Como vem do banco</span>
+          <span role="cell">PIX RECEBIDO MARIA SOUZA</span><span role="cell">Maria Souza</span><span role="cell">123.456.789-00</span><span role="cell">R$ 350,00 · 12/out</span>
+        </div>
+        <div class="ex-linha ex-depois" role="row">
+          <span class="ex-rot" role="rowheader">Como guardamos</span>
+          <span role="cell">DESC KTRBZQ</span><span role="cell">PESSOA HXMTRV</span><span role="cell">807.215.390-46</span><span role="cell">R$ 350,00 · 12/out</span>
+        </div>
+      </div>
+      <ul class="lista">
+        <li><strong>Saem</strong> nomes, descrições, números de conta, agência e cartão.</li>
+        <li><strong>CPF e CNPJ viram códigos.</strong> A IA sabe que um Pix vem "sempre da mesma pessoa", mas não sabe quem ela é.</li>
+        <li><strong>Ficam</strong> datas, valores e o tipo de cada transação (Pix, boleto, fatura), que é o que a previsão precisa.</li>
+        <li>A chave que gera os códigos fica guardada separada dos dados. Os dados ficam em um único computador da equipe, sem cópia em nuvem.</li>
+      </ul>
+      <p class="nota">Isso se chama <strong>pseudonimização</strong>. Não é anonimato completo: datas e valores continuam lá. Por isso seus dados continuam protegidos pela LGPD e só são usados com o seu consentimento.</p>
+    </div>
+
+    <div class="bloco">
+      <h3>Por quanto tempo</h3>
+      <p>O piloto dura no máximo <strong>6 meses</strong>. Em até <strong>30 dias</strong> depois do fim, apagamos os dados de todos os participantes, inclusive a chave dos códigos.</p>
+      <p><strong>O que continua existindo é a previsão treinada.</strong> Ela é feita de números gerais, calculados com os dados de todos os participantes juntos. Não guarda o seu extrato nem o seu código e não serve para identificar você.</p>
+    </div>
+
+    <div class="bloco">
+      <h3>Seus direitos</h3>
+      <ul class="lista">
+        <li>Ver os dados que temos de você, corrigir ou pedir a exclusão, a qualquer momento e sem dar motivo.</li>
+        <li>Cancelar a autorização quando quiser, no app do seu banco ou falando com a gente.</li>
+        <li>No fim, você recebe um <strong>código de participante</strong>. Mande ele junto com o pedido. Perdeu o código? Peça assim mesmo: achamos você pelo link que recebeu.</li>
+      </ul>
+      <p>Pedidos e dúvidas: <a href="mailto:stemarq.contato@gmail.com">stemarq.contato@gmail.com</a>, ou com quem te enviou o link.</p>
+      <p>Quando você pede a exclusão, apagamos em até 15 dias os seus extratos, o seu perfil e os resultados dos testes, e desfazemos a conexão com o seu banco na Pluggy. Guardamos só o registro de que você consentiu e de que pediu a exclusão, com o código e sem dados financeiros. Se a previsão já tiver sido treinada com os seus dados, os próximos treinos são feitos sem eles.</p>
+    </div>
+
+    <div class="bloco">
+      <h3>Perguntas comuns</h3>
+      <details><summary>A Tempi consegue fazer um Pix ou pagar algo com a minha conta?</summary><p>Não. A autorização do Open Finance é só para leitura. Nenhuma movimentação é possível.</p></details>
+      <details><summary>Tenho conta em vários bancos. Preciso conectar todos?</summary><p>Conecte os bancos em que você recebe ou paga coisas no dia a dia. Com uma conta só, a previsão vê só parte da sua vida financeira, e o teste perde o sentido.</p></details>
+      <details><summary>Posso desistir no meio?</summary><p>Sim. É só parar aqui ou, depois, pedir a exclusão por <a href="mailto:stemarq.contato@gmail.com">stemarq.contato@gmail.com</a>.</p></details>
+      <details><summary>Recebo alguma coisa por participar?</summary><p>Não. A participação é voluntária e não dá direito a pagamento, relatório nem oferta. Você ajuda a treinar a previsão e pode sair quando quiser.</p></details>
+    </div>
+
+    <div class="acoes">
+      <button class="btn btn-sec" data-ir="0">Voltar</button>
+      <button class="btn" data-ir="2">Entendi, continuar</button>
+    </div>
+  </section>
+
+  <!-- 2. Consentimento -->
+  <section class="etapa" data-etapa="2" hidden>
+    <p class="eyebrow">Passo 1 de 3</p>
+    <h2>Seu consentimento</h2>
+    <p class="lead">As duas primeiras são necessárias para participar. A última é opcional.</p>
+    <div class="opcoes">
+      <label class="check"><input type="checkbox" id="c-termo"><span><strong>Li e assinei o termo de consentimento do piloto.</strong></span></label>
+      <label class="check"><input type="checkbox" id="c-uso"><span><strong>Autorizo o uso dos meus extratos, cartão, saldos e empréstimos para treinar e testar a IA da Tempi</strong>, como descrito na página anterior.</span></label>
+      <label class="check opcional"><input type="checkbox" id="c-ia"><span>Autorizo usar assistentes de IA para ajudar na análise, sempre com os dados já protegidos por códigos ou somados com os de outras pessoas. <em>Opcional.</em></span></label>
+    </div>
+    <div class="acoes">
+      <button class="btn btn-sec" data-ir="1">Voltar</button>
+      <button class="btn" id="ok-consent" data-ir="3" disabled>Continuar</button>
+    </div>
+  </section>
+
+  <!-- 3. Perfil de renda -->
+  <section class="etapa" data-etapa="3" hidden>
+    <p class="eyebrow">Passo 2 de 3</p>
+    <h2>De onde vem a maior parte do seu dinheiro?</h2>
+    <p class="lead">Só a categoria, sem valores. Queremos no piloto pessoas com rendas bem diferentes, porque a previsão erra mais quando a renda varia.</p>
+    <div class="perfis" id="perfis" role="radiogroup" aria-label="Perfil de renda"></div>
+    <div class="acoes">
+      <button class="btn btn-sec" data-ir="2">Voltar</button>
+      <button class="btn" id="ok-perfil" data-ir="4" disabled>Continuar</button>
+    </div>
+  </section>
+
+  <!-- 4. Conectar bancos -->
+  <section class="etapa" data-etapa="4" hidden>
+    <p class="eyebrow">Passo 3 de 3</p>
+    <h2>Conecte seus bancos</h2>
+    <p class="lead">Pense nos bancos em que você <strong>recebe ou paga coisas no dia a dia</strong>, e conecte um por vez. Você escolhe o banco, autoriza no app dele e volta para cá.</p>
+    <p class="dica"><strong>No celular:</strong> o app do banco vai abrir para você autorizar. Depois, o banco te traz de volta para esta página. Se isso não acontecer, abra de novo o link do convite: o que você já conectou continua aqui.</p>
+
+    <ul class="bancos" id="bancos" aria-live="polite"></ul>
+
+    <div class="processando" id="processando" hidden>
+      <span class="giro" aria-hidden="true"></span>
+      <div><strong>Baixando e protegendo seus dados…</strong><br><span class="nota">Pode levar alguns minutos. Não feche esta página.</span></div>
+    </div>
+    <p class="erro" id="erro" role="alert" hidden></p>
+    <div class="falta" id="falta" hidden></div>
+
+    <div class="acoes">
+      <button class="btn btn-sec" id="conectar">Conectar um banco</button>
+      <button class="btn" id="terminei" data-ir="5" disabled>Terminei</button>
+    </div>
+  </section>
+
+  <!-- 5. Pronto -->
+  <section class="etapa" data-etapa="5" hidden>
+    <p class="eyebrow">Pronto</p>
+    <h2>Obrigado por participar</h2>
+    <p class="lead">Este é o seu código de participante. Anote ou tire uma foto: é com ele que você pede seus dados ou a exclusão.</p>
+    <p class="codigo" id="codigo"></p>
+    <div class="bloco">
+      <h3>E agora?</h3>
+      <ul class="lista">
+        <li>Seus dados já estão gravados com os códigos, sem nomes nem descrições.</li>
+        <li>Vamos testar a previsão nos meses passados do seu extrato. Você não precisa fazer mais nada.</li>
+        <li>Quer sair? Peça a exclusão por <a href="mailto:stemarq.contato@gmail.com">stemarq.contato@gmail.com</a>, com o seu código. Apagamos tudo em até 15 dias.</li>
+      </ul>
+    </div>
+    <div class="acoes">
+      <button class="btn btn-sec" data-ir="4">Conectar outro banco</button>
+      <button class="btn btn-sec" id="limpar">Encerrar e limpar a tela</button>
+    </div>
+    <p class="nota" id="pode-fechar" hidden>Pode fechar esta página.</p>
+  </section>
+
+  <!-- Link inválido -->
+  <section class="etapa" data-etapa="9" hidden>
+    <p class="eyebrow">Link de convite</p>
+    <h2>Este link não vale mais</h2>
+    <p class="lead">Os links de convite valem 14 dias. Peça um novo à pessoa que te convidou para o piloto.</p>
+  </section>
+
+</main>
+
+<footer class="rodape wrap">Tempi · piloto de dados para pesquisa. Seus dados não são usados para oferta, crédito ou cobrança.</footer>
+</body>
+</html>

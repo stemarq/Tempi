@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Tempi · Painel do piloto</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234B2EFF'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sora:wght@600;700&family=Inter:wght@400;600&display=swap">
+<style>
+  :root { --branco:#fff; --lavanda:#F1EFFC; --lavanda-m:#E4E0FA; --ultra:#4B2EFF; --ultra-h:#3A1FF0;
+          --tinta:#17133A; --cinza:#5B5875; --coral:#C2391A; --verde:#1F7A4D;
+          --f-d:"Sora","Segoe UI",system-ui,sans-serif; --f-b:"Inter","Segoe UI",system-ui,sans-serif; color-scheme: light; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--branco); color: var(--tinta); font: 400 15px/1.5 var(--f-b); -webkit-font-smoothing: antialiased; }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 0 24px; }
+  :focus-visible { outline: 2px solid var(--ultra); outline-offset: 2px; border-radius: 6px; }
+  h1, h2 { font-family: var(--f-d); margin: 0; letter-spacing: -.02em; }
+  h1 { font-size: 30px; line-height: 1.15; font-weight: 700; }
+  h2 { font-size: 18px; font-weight: 600; }
+  .topo { border-bottom: 1px solid var(--lavanda-m); }
+  .topo-in { display: flex; align-items: center; justify-content: space-between; height: 64px; }
+  .logo { height: 22px; display: block; }
+  .selo { font-size: 13px; font-weight: 600; color: var(--cinza); }
+  .cab { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; flex-wrap: wrap; margin: 36px 0 24px; }
+  .endereco { font-size: 14px; color: var(--cinza); margin-top: 6px; }
+  .endereco code { color: var(--tinta); font-size: 13px; background: var(--lavanda); padding: 2px 8px; border-radius: 6px; }
+  .tag-sandbox { display: inline-block; margin-left: 8px; font-size: 12px; font-weight: 600; color: var(--ultra); background: var(--lavanda); padding: 2px 8px; border-radius: 999px; }
+
+  .resumo { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 28px; }
+  .resumo div { background: var(--lavanda); border-radius: 14px; padding: 14px 16px; }
+  .resumo strong { display: block; font: 700 26px var(--f-d); font-variant-numeric: tabular-nums; }
+  .resumo span { font-size: 13px; color: var(--cinza); }
+  @media (max-width: 640px) { .resumo { grid-template-columns: 1fr 1fr; } }
+
+  form.gerar { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; border: 1px solid var(--lavanda-m); border-radius: 16px; padding: 18px; margin-bottom: 28px; }
+  label.campo { display: grid; gap: 4px; font-size: 13px; font-weight: 600; color: var(--cinza); }
+  label.campo.cresce { flex: 1; min-width: 200px; }
+  input[type=text], input[type=number] { font: 400 15px var(--f-b); color: var(--tinta); border: 1px solid var(--lavanda-m); border-radius: 10px; padding: 10px 12px; width: 100%; }
+  input[type=number] { width: 84px; }
+  input:focus { outline: none; border-color: var(--ultra); }
+  .dica-campo { flex-basis: 100%; font-size: 13px; color: var(--cinza); margin: 2px 0 0; }
+
+  .btn { font: 600 14px var(--f-b); border-radius: 999px; padding: 10px 18px; border: 1px solid transparent; background: var(--ultra); color: #fff; cursor: pointer; white-space: nowrap; }
+  .btn:hover { background: var(--ultra-h); }
+  .btn-sec { background: transparent; color: var(--ultra); border-color: var(--lavanda-m); padding: 6px 12px; font-size: 13px; }
+  .btn-sec:hover { background: var(--lavanda); }
+  .btn-perigo { color: var(--coral); }
+  .btn-perigo.confirmar { background: var(--coral); color: #fff; border-color: var(--coral); }
+
+  .filtros { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+  .filtros button { font: 600 13px var(--f-b); border: 1px solid var(--lavanda-m); background: var(--branco); color: var(--cinza); border-radius: 999px; padding: 6px 12px; cursor: pointer; }
+  .filtros button[aria-pressed=true] { background: var(--tinta); border-color: var(--tinta); color: #fff; }
+
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-size: 12px; font-weight: 600; color: var(--cinza); padding: 8px 10px; border-bottom: 1px solid var(--lavanda-m); }
+  td { padding: 12px 10px; border-bottom: 1px solid var(--lavanda-m); vertical-align: middle; }
+  td.acoes { text-align: right; white-space: nowrap; }
+  td.acoes .btn-sec + .btn-sec { margin-left: 6px; }
+  .quem strong { display: block; }
+  .quem span, .data { font-size: 13px; color: var(--cinza); }
+  .codigo { font: 700 14px var(--f-d); letter-spacing: .08em; color: var(--ultra); font-variant-numeric: tabular-nums; }
+  .vazio { text-align: center; color: var(--cinza); padding: 40px 0; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+  .pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--lavanda-m); }
+  .s-abriu::before, .s-consentiu::before { background: #A99CF5; }
+  .s-conectando::before { background: var(--ultra); }
+  .s-concluido { color: var(--verde); } .s-concluido::before { background: var(--verde); }
+  .s-erro { color: var(--coral); } .s-erro::before { background: var(--coral); }
+  .s-vencido, .s-cancelado, .s-excluido { color: var(--cinza); font-weight: 400; }
+  tr.apagado td { opacity: .55; }
+  @media (max-width: 760px) {
+    thead { display: none; }
+    tr { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; padding: 12px 0; border-bottom: 1px solid var(--lavanda-m); }
+    td { border: 0; padding: 0; }
+    td.acoes { grid-column: 1 / -1; text-align: left; margin-top: 6px; }
+  }
+
+  .aviso { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--tinta); color: #fff; font-size: 14px; padding: 10px 16px; border-radius: 10px; }
+  .erro { color: var(--coral); font-weight: 600; margin: 0 0 16px; }
+  .rodape { font-size: 13px; color: var(--cinza); margin: 40px 0 32px; }
+</style>
+</head>
+<body>
+<header class="topo">
+  <div class="wrap topo-in">
+    <svg class="logo" viewBox="0 0 334 120" role="img" aria-label="Tempi"><g fill="none" stroke="#17133A" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"><path d="M17 18 V74 C17 85 22 90 33 90"/><path d="M7 42 H33"/><path d="M63 66 H111 A24 24 0 1 0 104 83"/><path d="M140 42 V90"/><path d="M140 62 C140 49 147 42 157 42 C167 42 174 49 174 60 V90"/><path d="M174 60 C174 49 181 42 191 42 C201 42 208 49 208 60 V90"/><path d="M240 42 V113"/><circle cx="264" cy="66" r="24"/><path d="M320 42 V90"/></g><circle cx="320" cy="14" r="10" fill="#4B2EFF"/></svg>
+    <span class="selo">Painel do piloto</span>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="cab">
+    <div>
+      <h1>Convites</h1>
+      <p class="endereco">Página pública: <code id="publico">…</code><span class="tag-sandbox" id="sandbox" hidden>modo de teste</span></p>
+    </div>
+  </div>
+
+  <p class="erro" id="erro" hidden></p>
+
+  <section class="resumo" aria-label="Resumo">
+    <div><strong id="n-total">0</strong><span>convites ativos</span></div>
+    <div><strong id="n-andamento">0</strong><span>em andamento</span></div>
+    <div><strong id="n-concluido">0</strong><span>concluídos</span></div>
+    <div><strong id="n-novo">0</strong><span>ainda não abertos</span></div>
+  </section>
+
+  <form class="gerar" id="gerar">
+    <label class="campo cresce">Para quem é <input type="text" id="rotulo" maxlength="40" placeholder="Ex.: A.S. motorista"></label>
+    <label class="campo">Quantos <input type="number" id="n" min="1" max="50" value="1"></label>
+    <button class="btn" type="submit">Gerar link</button>
+    <p class="dica-campo">Um link por pessoa. Use apelido ou iniciais, não o nome completo: o rótulo fica guardado junto do código da pessoa.</p>
+  </form>
+
+  <div class="filtros" role="group" aria-label="Filtrar">
+    <button type="button" data-f="ativos" aria-pressed="true">Ativos</button>
+    <button type="button" data-f="concluido" aria-pressed="false">Concluídos</button>
+    <button type="button" data-f="excluido" aria-pressed="false">Excluídos</button>
+    <button type="button" data-f="todos" aria-pressed="false">Todos</button>
+  </div>
+
+  <table>
+    <thead><tr><th>Para quem</th><th>Situação</th><th>Código</th><th>Vale até</th><th></th></tr></thead>
+    <tbody id="lista"></tbody>
+  </table>
+
+  <p class="rodape">Atualiza sozinho a cada 5 segundos. Este painel só abre pela sua rede do Tailscale.<br>
+  Pedido de exclusão sem código? Ache a pessoa pelo rótulo. "Excluir dados" apaga as conexões na Pluggy, os extratos,
+  o perfil e os resultados dela. Ficam só as linhas que provam o consentimento e a exclusão, com o código.</p>
+</main>
+
+<div class="aviso" id="aviso" role="status" hidden></div>
+
+<script>
+(() => {
+  const $ = (s) => document.querySelector(s);
+  const ROTULO = { novo: "Não abriu", abriu: "Abriu o link", consentiu: "Aceitou o termo", conectando: "Conectando banco",
+                   concluido: "Concluído", erro: "Falhou ao conectar", vencido: "Vencido", cancelado: "Cancelado",
+                   excluido: "Dados excluídos" };
+  const ATIVOS = new Set(["novo", "abriu", "consentiu", "conectando", "erro"]);
+  let filtro = "ativos", dados = { convites: [] }, novos = new Set();
+
+  const data = (iso) => iso ? new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }) : "";
+  function aviso(t) { const a = $("#aviso"); a.textContent = t; a.hidden = false; clearTimeout(aviso.t); aviso.t = setTimeout(() => (a.hidden = true), 2200); }
+  function erro(t) { const e = $("#erro"); e.textContent = t || ""; e.hidden = !t; }
+
+  async function api(caminho, corpo) {
+    const r = await fetch(caminho, corpo ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) } : {});
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.erro || "O servidor não respondeu.");
+    return j;
+  }
+
+  function mensagem(c) {
+    return `Oi! Este é o seu link para participar do piloto da Tempi: ${c.link}\n`
+         + `Lá explicamos com calma para que servem os dados e como cuidamos deles. O link é só seu e vale até ${data(c.expira)}.`;
+  }
+  async function copiar(texto, ok) {
+    try { await navigator.clipboard.writeText(texto); aviso(ok); }
+    catch { prompt("Copie:", texto); }
+  }
+
+  function botao(texto, classe, fn) {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "btn-sec " + (classe || ""); b.textContent = texto;
+    b.addEventListener("click", fn);
+    return b;
+  }
+
+  function desenhar() {
+    const cs = dados.convites;
+    $("#publico").textContent = dados.publico || "";
+    $("#sandbox").hidden = !dados.sandbox;
+    const conta = (f) => cs.filter(f).length;
+    $("#n-total").textContent = conta((c) => ATIVOS.has(c.situacao));
+    $("#n-andamento").textContent = conta((c) => ["abriu", "consentiu", "conectando", "erro"].includes(c.situacao));
+    $("#n-concluido").textContent = conta((c) => c.situacao === "concluido");
+    $("#n-novo").textContent = conta((c) => c.situacao === "novo");
+
+    const visiveis = cs.filter((c) => filtro === "todos" || (filtro === "ativos" ? ATIVOS.has(c.situacao) : c.situacao === filtro));
+    const tb = $("#lista");
+    tb.innerHTML = "";
+    if (!visiveis.length) {
+      const tr = tb.insertRow(); const td = tr.insertCell();
+      td.colSpan = 5; td.className = "vazio";
+      td.textContent = cs.length ? "Nada neste filtro." : "Nenhum convite ainda. Gere o primeiro acima.";
+      return;
+    }
+    for (const c of visiveis) {
+      const tr = tb.insertRow();
+      if (["vencido", "cancelado", "excluido"].includes(c.situacao)) tr.className = "apagado";
+
+      const quem = tr.insertCell(); quem.className = "quem";
+      const nome = document.createElement("strong"); nome.textContent = c.rotulo || "Sem rótulo";
+      const det = document.createElement("span");
+      det.textContent = [c.perfil, c.bancos.length ? c.bancos.join(", ") : null].filter(Boolean).join(" · ") || `criado em ${data(c.criado)}`;
+      quem.append(nome, det);
+
+      const st = tr.insertCell();
+      const p = document.createElement("span"); p.className = "pill s-" + c.situacao; p.textContent = ROTULO[c.situacao] || c.situacao;
+      st.append(p);
+
+      const cod = tr.insertCell(); cod.className = "codigo"; cod.textContent = c.codigo || "";
+      const ate = tr.insertCell(); ate.className = "data"; ate.textContent = data(c.expira);
+
+      const ac = tr.insertCell(); ac.className = "acoes";
+      if (ATIVOS.has(c.situacao)) {
+        ac.append(botao("Copiar link", "", () => copiar(c.link, "Link copiado")));
+        ac.append(botao("Copiar mensagem", "", () => copiar(mensagem(c), "Mensagem copiada, é só colar no WhatsApp")));
+        const x = botao("Cancelar", "btn-perigo", async () => {
+          if (!x.classList.contains("confirmar")) {
+            x.classList.add("confirmar"); x.textContent = "Confirmar";
+            setTimeout(() => { x.classList.remove("confirmar"); x.textContent = "Cancelar"; }, 4000);
+            return;
+          }
+          try { await api("/api/cancelar", { c: c.c }); aviso("Convite cancelado"); carregar(); } catch (e) { erro(e.message); }
+        });
+        ac.append(x);
+      }
+      if (c.tem_dados) {
+        const ex = botao(c.situacao === "excluido" ? "Tentar excluir de novo" : "Excluir dados", "btn-perigo", async () => {
+          if (!ex.classList.contains("confirmar")) {
+            ex.classList.add("confirmar"); ex.textContent = "Confirmar exclusão";
+            setTimeout(() => { ex.classList.remove("confirmar"); ex.textContent = "Excluir dados"; }, 5000);
+            return;
+          }
+          ex.disabled = true; ex.textContent = "Excluindo…";
+          try {
+            const r = await api("/api/excluir", { c: c.c });
+            if (r.falhas) erro(`${r.falhas} conexão(ões) na Pluggy não foram apagadas. Tente de novo em alguns minutos.`);
+            else aviso(`Excluído: ${r.arquivos} arquivo(s) e ${r.conexoes} conexão(ões) na Pluggy`);
+            carregar();
+          } catch (e) { erro(e.message); ex.disabled = false; }
+        });
+        ac.append(ex);
+      }
+      if (novos.has(c.c)) tr.style.background = "var(--lavanda)";
+    }
+  }
+
+  async function carregar() {
+    try { dados = await api("/api/convites"); erro(""); desenhar(); }
+    catch (e) { erro(e.message); }
+  }
+
+  $("#gerar").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    try {
+      const r = await api("/api/convites", { n: Number($("#n").value) || 1, rotulo: $("#rotulo").value });
+      novos = new Set(r.criados);
+      $("#rotulo").value = ""; $("#n").value = 1;
+      filtro = "ativos";
+      document.querySelectorAll(".filtros button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.f === filtro));
+      await carregar();
+      if (r.criados.length === 1) {
+        const c = dados.convites.find((x) => x.c === r.criados[0]);
+        if (c) copiar(c.link, "Link criado e copiado");
+      } else aviso(`${r.criados.length} links criados`);
+    } catch (e) { erro(e.message); }
+  });
+
+  document.querySelectorAll(".filtros button").forEach((b) => b.addEventListener("click", () => {
+    filtro = b.dataset.f;
+    document.querySelectorAll(".filtros button").forEach((o) => o.setAttribute("aria-pressed", o === b));
+    desenhar();
+  }));
+
+  carregar();
+  setInterval(() => { if (!document.hidden) carregar(); }, 5000);
+})();
+</script>
+</body>
+</html>

@@ -193,7 +193,7 @@ O próximo passo é calibrar a previsão com extratos reais de **20 a 50 volunt�
 
 | Peça | O que faz | Status |
 |---|---|---|
-| **Termo de consentimento** | Uso só para treinar a IA, coleta só leitura via Open Finance, prazo máximo de 6 meses, exclusão em até 30 dias, direitos da LGPD (art. 18), itens opcionais (uso de assistentes de IA, receber a análise do próprio mês) | Rascunho; falta revisão jurídica |
+| **Termo de consentimento** | Uso só para treinar a IA, coleta só leitura via Open Finance, prazo máximo de 6 meses, exclusão em até 30 dias, direitos da LGPD (art. 18), item opcional (uso de assistentes de IA); sem relatório individual para o participante | Rascunho; falta revisão jurídica |
 | **Pseudonimização** | Logo após o download e **antes de gravar em disco**: remove nomes, descrições e números de conta; troca CPF/CNPJ por códigos estáveis. A chave dos códigos fica separada dos dados. A previsão sai **idêntica** com e sem pseudonimização (testado no extrato real) | Pronta |
 | **Página de conexão** | O voluntário marca o consentimento, conecta cada banco pelo widget oficial da Pluggy e recebe um código para pedir os dados ou a exclusão. Junta todos os bancos da pessoa num arquivo e avisa quais faltam | Pronta, testada no sandbox |
 | **Registro de consentimentos** | Código do participante, data e opções marcadas, sem nome nem CPF | Pronto |
@@ -205,7 +205,7 @@ O próximo passo é calibrar a previsão com extratos reais de **20 a 50 volunt�
 - **O que trava o piloto não é técnico:**
   - a Pluggy precisa liberar contas reais de terceiros no ambiente de desenvolvimento ("Liberar dados reais");
   - o termo precisa de revisão jurídica;
-  - no celular, a autorização do banco pede um endereço de retorno com HTTPS, então por enquanto a conexão é feita pelo computador, com a responsável.
+  - no celular, a autorização do banco pede um endereço de retorno com HTTPS. Resolvido com um túnel HTTPS para o computador da responsável e links de convite: cada voluntário conecta pelo próprio celular e os dados continuam num só computador (falta testar com um banco real).
 
 ---
 

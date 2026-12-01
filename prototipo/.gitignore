@@ -3,3 +3,4 @@
 dados_reais/
 .chave_pseudonimos
 __pycache__/
+.venv/

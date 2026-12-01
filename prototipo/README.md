@@ -49,16 +49,33 @@ O MeuPluggy é grátis e para **uso pessoal** (até 5 conexões, sem uso comerci
 
 **Página para participantes do piloto** (`conectar.py`, roda no computador da responsável):
 
-    streamlit run conectar.py                 # contas reais (exige "dados reais" liberado na Pluggy)
-    streamlit run conectar.py -- --sandbox    # teste com o Pluggy Bank
+    python conectar.py              # contas reais (exige "dados reais" liberado na Pluggy)
+    python conectar.py --sandbox    # teste com o Pluggy Bank
 
-A página funciona assim:
-1. O participante marca o consentimento.
-2. Abre o widget oficial da Pluggy e conecta um banco por vez.
-3. O extrato é baixado e pseudonimizado na memória e gravado em `dados_reais/`, juntando todos os bancos da mesma pessoa num arquivo. O consentimento fica registrado em `dados_reais/consentimentos.csv`, sem nome nem CPF.
-4. O participante recebe um código para pedir os dados ou a exclusão. A página avisa de quais bancos vêm transferências próprias ainda não conectadas.
+Abre em http://localhost:8600 e só aceita conexões do próprio computador.
 
-O widget é um componente Streamlit sem build, em `tempi/fontes/widget_pluggy/`, e a coleta fica em `tempi/fontes/coleta.py`.
+**Pelo celular de cada participante.** Os dados continuam só no seu computador; um túnel HTTPS dá um endereço público ao servidor. A Pluggy exige HTTPS (e não aceita localhost) para devolver a pessoa à página depois da autorização no app do banco.
+
+    cloudflared tunnel --url http://localhost:8600            # endereço novo a cada vez (bom para testar)
+    python conectar.py --publico https://<endereco-do-tunel>  # outro terminal
+    python conectar.py --publico https://<endereco-do-tunel> --convite 5   # 5 links, um por pessoa
+
+- Com `--publico`, só entra quem tem um **link de convite** (vale 14 dias). Os convites ficam em `dados_reais/convites.json`, com o consentimento e o perfil marcados (sem dado pessoal).
+- O estado de cada participante fica no servidor. Quem volta do app do banco, ou abre o link de novo, continua de onde parou.
+- A conexão é registrada por três caminhos, porque a Pluggy não documenta como a página recupera a conexão na volta do banco: o widget avisa a página, a página consulta o servidor e a Pluggy avisa o servidor por webhook (`/api/webhook`). O mesmo banco nunca é baixado duas vezes.
+- Para o piloto de verdade, use um endereço fixo. O caminho da equipe é o servidor Linux próprio com Tailscale Funnel: copie a pasta `prototipo` (com `.env` e `.chave_pseudonimos`) e rode `bash servidor/instalar.sh`. O script cria o serviço `tempi-piloto` no systemd e publica a página em `https://<máquina>.<tailnet>.ts.net` (com `NOME=tempi`, a máquina vira `tempi`). Os convites se geram no painel, em `https://<máquina>.<tailnet>.ts.net:8443`, que só abre nos aparelhos da sua rede Tailscale. Se o endereço mudar, o convite continua valendo: troque só o começo do link.
+- Se o painel da Pluggy restringe os domínios que podem abrir o widget, inclua o domínio do túnel. A página fica em `conexao/` (HTML, CSS e JS sem build, no visual da marca) e o servidor usa só a biblioteca padrão do Python. As etapas:
+1. **Início:** o que é o piloto, em uma tela.
+2. **Seus dados:** para que servem, o que não fazemos, o que é coletado, como chega (Open Finance via Pluggy), como protegemos (com um exemplo de transação antes e depois da pseudonimização), prazo e direitos, mais perguntas comuns.
+3. **Consentimento:** duas autorizações obrigatórias e duas opcionais. O servidor só gera o token da Pluggy com elas marcadas.
+4. **Sua renda:** perfil de renda (só a categoria), gravado em `dados_reais/perfis.csv` para as cotas.
+5. **Bancos:** widget oficial da Pluggy, um banco por vez. Cada extrato é baixado e pseudonimizado na memória e gravado em `dados_reais/`, juntando todos os bancos da mesma pessoa num arquivo. A página avisa de quais bancos vêm transferências próprias ainda não conectadas. O consentimento fica em `dados_reais/consentimentos.csv`, sem nome nem CPF.
+6. **Pronto:** o código do participante, para pedir os dados ou a exclusão. "Encerrar e limpar a tela" deixa a página pronta para a próxima pessoa; nada fica guardado no navegador.
+
+A coleta fica em `tempi/fontes/coleta.py`.
+
+**Protocolo e avaliação do piloto:** critérios de entrada, cotas, métricas e critérios de sucesso em [`PILOTO.md`](PILOTO.md). `python avaliar_piloto.py` mede o erro da previsão e a margem pessimista em todos os participantes, com um terço reservado para o teste final (`--final`).
+
 
 **Pseudonimização:** o download é pseudonimizado na memória e só essa versão vai para `dados_reais/`.
 - Saem nomes, descrições livres e números de conta.

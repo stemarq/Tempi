@@ -1,0 +1,267 @@
+"""Testa o servidor da página de conexão com a Pluggy simulada (sem rede e sem dados reais)."""
+
+import json
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.request
+from functools import partial
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import conectar  # noqa: E402
+
+ITEM = "12345678-1234-1234-1234-123456789abc"
+CONSENT = {"termo": True, "uso": True, "ia": False, "perfil": "aplicativo"}
+
+
+class PluggyFalsa:
+    def __init__(self):
+        self.tokens, self.clientes, self.apagados = [], {}, []
+
+    def connect_token(self, cliente, oauth_redirect=None, webhook=None):
+        self.tokens.append({"cliente": cliente, "oauth_redirect": oauth_redirect, "webhook": webhook})
+        return "token-falso"
+
+    def apagar_item(self, item_id):
+        self.apagados.append(item_id)
+        return True
+
+    def item(self, item_id):
+        return {"id": item_id, "clientUserId": self.clientes.get(item_id), "connector": {"name": "Banco Teste"}}
+
+
+def processar_falso(cli, item_id, opcoes, pasta, sandbox, limite_s=600):
+    time.sleep(0.05)
+    return {"codigo": "BCDFGHJK", "contas": 1, "meses": 12, "transacoes": 100, "faltam": ["Itaú"]}
+
+
+class Base(unittest.TestCase):
+    publico = None
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self._antigos = (conectar.CONVITES, conectar.PASTA, conectar.processar)
+        conectar.PASTA = Path(self.tmp.name)
+        conectar.CONVITES = conectar.PASTA / "convites.json"
+        conectar.processar = processar_falso
+        self.srv = conectar.Servidor(sandbox=True, publico=self.publico)
+        self.srv._api = self.api = PluggyFalsa()
+        conectar.Handler.servidor = self.srv
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), partial(conectar.Handler, directory=str(conectar.PAGINA)))
+        self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}"
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+
+    def tearDown(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        conectar.CONVITES, conectar.PASTA, conectar.processar = self._antigos
+        self.tmp.cleanup()
+
+    def post(self, caminho, corpo):
+        req = urllib.request.Request(self.url + caminho, json.dumps(corpo).encode(), {"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req) as r:
+                return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read())
+
+    def estado(self, c):
+        with urllib.request.urlopen(f"{self.url}/api/estado?c={c}") as r:
+            return json.loads(r.read())
+
+    def esperar_ok(self, c):
+        for _ in range(100):
+            s = self.estado(c)
+            if s["bancos"] and all(b["estado"] != "processando" for b in s["bancos"]):
+                return s
+            time.sleep(0.02)
+        self.fail("a coleta não terminou")
+
+
+class TestLocal(Base):
+    def test_sessao_local_e_coleta(self):
+        _, s = self.post("/api/sessao", {})
+        c = s["c"]
+        st, r = self.post("/api/token", {"c": c, "termo": True})
+        self.assertEqual(st, 400)  # sem consentimento completo
+        st, r = self.post("/api/token", dict(CONSENT, c=c))
+        self.assertEqual(st, 200)
+        self.assertIsNone(self.api.tokens[-1]["oauth_redirect"])  # sem endereço público, sem retorno do banco
+        self.post("/api/item", {"c": c, "item_id": ITEM, "nome": "Nubank"})
+        self.post("/api/item", {"c": c, "item_id": ITEM, "nome": "Nubank"})  # repetido: sem efeito
+        s = self.esperar_ok(c)
+        self.assertEqual(s["bancos"], [{"nome": "Nubank", "estado": "ok"}])
+        self.assertEqual(s["codigo"], "BCDFGHJK")
+        self.assertEqual(s["faltam"], ["Itaú"])
+
+    def test_item_invalido_e_sessao_desconhecida(self):
+        _, s = self.post("/api/sessao", {})
+        self.assertEqual(self.post("/api/item", {"c": s["c"], "item_id": "../x"})[0], 400)
+        self.assertEqual(self.post("/api/token", dict(CONSENT, c="naoexiste-naoexiste"))[0], 403)
+
+
+class TestPublico(Base):
+    publico = "https://piloto.exemplo.dev"
+
+    def test_sem_convite_nao_entra(self):
+        self.assertEqual(self.post("/api/sessao", {})[0], 403)
+        self.assertEqual(self.post("/api/sessao", {"c": "inventado-inventado"})[0], 403)
+
+    def test_convite_retorno_do_banco_e_webhook(self):
+        c = conectar.criar_convites(1)[0]
+        st, s = self.post("/api/sessao", {"c": c})
+        self.assertEqual(st, 200)
+        self.post("/api/token", dict(CONSENT, c=c))
+        tok = self.api.tokens[-1]
+        self.assertEqual(tok["oauth_redirect"], f"{self.publico}/?c={c}")
+        self.assertEqual(tok["webhook"], f"{self.publico}/api/webhook")
+        self.assertNotIn(c, tok["cliente"])  # a Pluggy recebe um resumo, não o convite
+        # o servidor reiniciou enquanto a pessoa estava no app do banco
+        self.srv.sessoes.clear()
+        # a Pluggy avisa pelo webhook: o servidor acha a sessão pelo clientUserId e lembra o consentimento
+        self.api.clientes[ITEM] = tok["cliente"]
+        self.post("/api/webhook", {"event": "item/created", "itemId": ITEM})
+        s = self.esperar_ok(c)
+        self.assertEqual(s["bancos"], [{"nome": "Banco Teste", "estado": "ok"}])
+        # voltando com o link, a mesma sessão aparece, já com consentimento
+        self.assertTrue(self.post("/api/sessao", {"c": c})[1]["consentiu"])
+        self.assertEqual(self.post("/api/token", {"c": c})[0], 200)
+
+    def test_convite_vencido(self):
+        c = conectar.criar_convites(1)[0]
+        dados = json.loads(conectar.CONVITES.read_text())
+        dados[c]["expira"] = "2020-01-01T00:00:00"
+        conectar.CONVITES.write_text(json.dumps(dados))
+        self.assertEqual(self.post("/api/sessao", {"c": c})[0], 403)
+
+
+class TestPainel(Base):
+    publico = "https://piloto.exemplo.dev"
+
+    def setUp(self):
+        super().setUp()
+        conectar.PainelHandler.servidor = self.srv
+        self.painel = ThreadingHTTPServer(("127.0.0.1", 0), partial(conectar.PainelHandler, directory=str(conectar.PAINEL)))
+        self.url_painel = f"http://127.0.0.1:{self.painel.server_address[1]}"
+        threading.Thread(target=self.painel.serve_forever, daemon=True).start()
+
+    def tearDown(self):
+        self.painel.shutdown()
+        self.painel.server_close()
+        super().tearDown()
+
+    def admin(self, caminho, corpo=None, rede=True, origem=None):
+        h = {"Content-Type": "application/json"}
+        if rede:
+            h["Tailscale-User-Login"] = "responsavel@exemplo.dev"
+        if origem:
+            h["Origin"] = origem
+        dados = json.dumps(corpo).encode() if corpo is not None else None
+        req = urllib.request.Request(self.url_painel + caminho, dados, h)
+        try:
+            with urllib.request.urlopen(req) as r:
+                return r.status, json.loads(r.read()) if caminho.startswith("/api/") else r.read()
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read())
+
+    def situacao(self, c):
+        return {x["c"]: x for x in self.admin("/api/convites")[1]["convites"]}[c]
+
+    def test_fora_da_rede_nao_abre(self):
+        self.assertEqual(self.admin("/", rede=False)[0], 403)
+        self.assertEqual(self.admin("/api/convites", rede=False)[0], 403)
+        self.assertEqual(self.admin("/api/convites", {"n": 1}, rede=False)[0], 403)
+
+    def test_outra_origem_nao_cria(self):
+        self.assertEqual(self.admin("/api/convites", {"n": 1}, origem="https://malicioso.exemplo")[0], 403)
+
+    def test_pagina_abre(self):
+        st, html = self.admin("/")
+        self.assertEqual(st, 200)
+        self.assertIn(b"Painel do piloto", html)
+
+    def test_ciclo_do_convite(self):
+        st, r = self.admin("/api/convites", {"n": 1, "rotulo": "A.S."})
+        self.assertEqual(st, 200)
+        c = r["criados"][0]
+        x = self.situacao(c)
+        self.assertEqual((x["situacao"], x["rotulo"], x["link"]), ("novo", "A.S.", f"{self.publico}/?c={c}"))
+        self.post("/api/sessao", {"c": c})
+        self.assertEqual(self.situacao(c)["situacao"], "abriu")
+        self.post("/api/token", dict(CONSENT, c=c))
+        self.assertEqual(self.situacao(c)["situacao"], "consentiu")
+        self.post("/api/item", {"c": c, "item_id": ITEM, "nome": "Nubank"})
+        self.esperar_ok(c)
+        x = self.situacao(c)
+        self.assertEqual((x["situacao"], x["codigo"], x["bancos"]), ("concluido", "BCDFGHJK", ["Nubank"]))
+        # depois de reiniciar, o painel continua sabendo
+        self.srv.sessoes.clear()
+        self.assertEqual(self.situacao(c)["situacao"], "concluido")
+
+    def test_varios_com_rotulo_e_cancelar(self):
+        _, r = self.admin("/api/convites", {"n": 3, "rotulo": "Grupo"})
+        self.assertEqual(len(r["criados"]), 3)
+        self.assertEqual(sorted(self.situacao(c)["rotulo"] for c in r["criados"]), ["Grupo 1", "Grupo 2", "Grupo 3"])
+        c = r["criados"][0]
+        self.post("/api/sessao", {"c": c})
+        self.assertEqual(self.admin("/api/cancelar", {"c": c})[0], 200)
+        self.assertEqual(self.situacao(c)["situacao"], "cancelado")
+        self.assertEqual(self.post("/api/sessao", {"c": c})[0], 403)  # o link para de funcionar na hora
+        self.assertEqual(self.admin("/api/cancelar", {"c": "naoexiste-naoexiste"})[0], 404)
+        self.assertEqual(self.admin("/api/convites", {"n": "x"})[0], 400)
+
+    def test_exclusao_apaga_tudo_da_pessoa(self):
+        _, r = self.admin("/api/convites", {"n": 1, "rotulo": "A.S."})
+        c = r["criados"][0]
+        self.post("/api/sessao", {"c": c})
+        self.post("/api/token", dict(CONSENT, c=c))
+        self.post("/api/item", {"c": c, "item_id": ITEM, "nome": "Nubank"})
+        self.esperar_ok(c)
+        pasta = conectar.PASTA
+        # o que a coleta e a avaliação gravariam, da pessoa e de outra
+        (pasta / "participante_BCDFGHJK.json").write_text("{}")
+        (pasta / "participante_BCDFGHJK_20261123.json").write_text("{}")
+        (pasta / "participante_OUTRAPES.json").write_text("{}")
+        (pasta / "perfis.csv").write_text("participante,perfil,sandbox\nBCDFGHJK,aplicativo,True\nOUTRAPES,clt,True\n")
+        (pasta / "avaliacao").mkdir()
+        (pasta / "avaliacao" / "pessoas.csv").write_text("meses,codigo\n12,BCDFGHJK\n10,OUTRAPES\n")
+        (pasta / "consentimentos.csv").write_text("participante,momento\nBCDFGHJK,2026-11-30\n")
+
+        st, r = self.admin("/api/excluir", {"c": c})
+        self.assertEqual(st, 200)
+        self.assertEqual((r["codigo"], r["arquivos"], r["conexoes"], r["falhas"]), ("BCDFGHJK", 2, 1, 0))
+        self.assertEqual(self.api.apagados, [ITEM])  # a conexão na Pluggy saiu
+        self.assertEqual(sorted(a.name for a in pasta.glob("participante_*")), ["participante_OUTRAPES.json"])
+        self.assertNotIn("BCDFGHJK", (pasta / "perfis.csv").read_text())
+        self.assertIn("OUTRAPES", (pasta / "perfis.csv").read_text())
+        self.assertNotIn("BCDFGHJK", (pasta / "avaliacao" / "pessoas.csv").read_text())
+        # ficam só as provas
+        self.assertIn("BCDFGHJK", (pasta / "consentimentos.csv").read_text())
+        self.assertIn("BCDFGHJK", (pasta / "exclusoes.csv").read_text())
+        resto = json.loads(conectar.CONVITES.read_text())[c]
+        self.assertEqual(set(resto), {"criado", "expira", "cancelado", "excluido"})
+        x = self.situacao(c)
+        self.assertEqual((x["situacao"], x["rotulo"], x["codigo"], x["tem_dados"]), ("excluido", None, None, False))
+        self.assertEqual(self.post("/api/sessao", {"c": c})[0], 403)  # o link morre
+        # a Pluggy avisa de novo depois: nada volta a ser gravado
+        self.api.clientes[ITEM] = conectar.id_cliente(c)
+        self.post("/api/webhook", {"event": "item/updated", "itemId": ITEM})
+        time.sleep(0.2)
+        self.assertEqual(sorted(a.name for a in pasta.glob("participante_*")), ["participante_OUTRAPES.json"])
+
+    def test_exclusao_sem_dados_e_desconhecido(self):
+        _, r = self.admin("/api/convites", {"n": 1})
+        st, r = self.admin("/api/excluir", {"c": r["criados"][0]})
+        self.assertEqual((st, r["arquivos"], r["conexoes"]), (200, 0, 0))
+        self.assertEqual(self.admin("/api/excluir", {"c": "naoexiste-naoexiste"})[0], 404)
+        self.assertEqual(self.admin("/api/excluir", {"c": "x"}, rede=False)[0], 403)
+
+
+if __name__ == "__main__":
+    unittest.main()

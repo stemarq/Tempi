@@ -59,7 +59,7 @@ class Pluggy:
         r = self.s.request(metodo, url, headers={"X-API-KEY": self._api_key()}, timeout=TIMEOUT, **kw)
         if r.status_code >= 400:
             raise RuntimeError(f"Pluggy {metodo} {caminho}: {r.status_code} {r.text[:300]}")
-        return r.json()
+        return r.json() if r.content else {}
 
     def _paginas(self, caminho: str, params: dict) -> list:
         out, pagina = [], 1
@@ -78,15 +78,34 @@ class Pluggy:
             params["name"] = nome
         return self._req("GET", "/connectors", params=params).get("results", [])
 
-    def connect_token(self, client_user_id: str | None = None) -> str:
-        """Token de 30 minutos para abrir o widget da Pluggy no navegador (o secret fica aqui)."""
+    def connect_token(self, client_user_id: str | None = None, oauth_redirect: str | None = None,
+                      webhook: str | None = None) -> str:
+        """Token de 30 minutos para abrir o widget da Pluggy no navegador (o secret fica aqui).
+
+        oauth_redirect: para onde a pessoa volta depois de autorizar no app do banco (celular).
+        Precisa ser HTTPS e não pode ser localhost. webhook: a Pluggy avisa quando a conexão é criada.
+        """
         corpo = {"options": {"avoidDuplicates": True}}
         if client_user_id:
             corpo["options"]["clientUserId"] = client_user_id
+        if oauth_redirect:
+            corpo["options"]["oauthRedirectUri"] = oauth_redirect
+        if webhook:
+            corpo["options"]["webhookUrl"] = webhook
         return self._req("POST", "/connect_token", json=corpo)["accessToken"]
 
     def criar_item(self, connector_id: int, parametros: dict) -> dict:
         return self._req("POST", "/items", json={"connectorId": connector_id, "parameters": parametros})
+
+    def apagar_item(self, item_id: str) -> bool:
+        """Apaga a conexão na Pluggy (e os dados que ela guarda). False se já não existia."""
+        try:
+            self._req("DELETE", f"/items/{item_id}")
+            return True
+        except RuntimeError as e:
+            if ": 404 " in str(e):
+                return False
+            raise
 
     def item(self, item_id: str) -> dict:
         return self._req("GET", f"/items/{item_id}")
