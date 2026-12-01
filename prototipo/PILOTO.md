@@ -18,7 +18,7 @@ Perguntas que o piloto **não** responde: se a Tempi reduz atraso ou inadimplên
 
 | Item | Responsável | Status |
 |---|---|---|
-| Revisão jurídica do termo de consentimento (LGPD), `conexao/termo.html` v1 | advogado(a) | pendente |
+| Revisão jurídica do termo de consentimento (LGPD), `conexao/termo.html` v2 | advogado(a) | pendente |
 | Pluggy liberar contas reais de terceiros ("Liberar dados reais") e plano compatível | Tempi + Pluggy | pendente |
 | Computador da coleta com disco criptografado; `.env`, `.chave_pseudonimos` e `dados_reais/` fora do git e de nuvens sincronizadas | responsável | conferir |
 | Critérios de sucesso (seção 6) congelados neste arquivo, com commit, **antes** da Fase 1 | equipe | este documento |
@@ -121,7 +121,8 @@ python validar_extrato.py --arquivo dados_reais/participante_<CÓDIGO>.json   # 
 
 - Prazo máximo de 6 meses; tudo é apagado em até 30 dias depois do fim do piloto, inclusive `dados_reais/avaliacao/` e a chave de pseudônimos.
 - Pedidos chegam por stemarq.contato@gmail.com (o contato que a página mostra) ou por quem enviou o link. Prazo prometido: 15 dias.
-- Pedido de exclusão: no painel, ache a pessoa pelo código ou pelo rótulo e clique em **Excluir dados**. O botão apaga as conexões dela na Pluggy, os `participante_<CÓDIGO>*.json`, as linhas dela em `perfis.csv` e em `dados_reais/avaliacao/`, e o rótulo e o código no convite. Ficam só `consentimentos.csv` e `exclusoes.csv`, com o código, como prova. Se alguma conexão na Pluggy falhar, o botão continua lá para tentar de novo.
+- A própria pessoa pode sair na hora: pelo link dela, o botão "Sair do piloto e apagar meus dados" faz a mesma exclusão do painel, e o link deixa de funcionar. Em `exclusoes.csv`, a coluna `pedido_por` diz se veio da pessoa (`participante`) ou do painel.
+- Pedido de exclusão por e-mail: no painel, ache a pessoa pelo código ou pelo rótulo e clique em **Excluir dados**. O botão apaga as conexões dela na Pluggy, os `participante_<CÓDIGO>*.json`, as linhas dela em `perfis.csv` e em `dados_reais/avaliacao/`, e o rótulo e o código no convite. Ficam só `consentimentos.csv` e `exclusoes.csv`, com o código, como prova. Se alguma conexão na Pluggy falhar, o botão continua lá para tentar de novo.
 - Depois de uma exclusão, rode a avaliação de novo. Se o modelo já tiver sido treinado, o próximo treino sai sem a pessoa.
 - No fim do piloto, os dados de todos são apagados; o que fica é a previsão treinada (números gerais), como a página avisa.
 - Ninguém recebe relatório, análise nem resultado individual. A participação é só para treinar e avaliar a previsão.

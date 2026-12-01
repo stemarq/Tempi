@@ -6,6 +6,7 @@ import tempfile
 import threading
 import time
 import unittest
+import unittest.mock
 import urllib.error
 import urllib.request
 from functools import partial
@@ -100,10 +101,42 @@ class TestLocal(Base):
         self.assertEqual(s["codigo"], "BCDFGHJK")
         self.assertEqual(s["faltam"], ["Itaú"])
 
+    def test_sair_no_modo_presencial(self):
+        _, s = self.post("/api/sessao", {})
+        c = s["c"]
+        self.post("/api/token", dict(CONSENT, c=c))
+        self.post("/api/item", {"c": c, "item_id": ITEM, "nome": "Nubank"})
+        self.esperar_ok(c)
+        st, r = self.post("/api/sair", {"c": c})
+        self.assertEqual((st, r["conexoes"]), (200, 1))
+        self.assertEqual(self.post("/api/token", dict(CONSENT, c=c))[0], 403)
+
     def test_item_invalido_e_sessao_desconhecida(self):
         _, s = self.post("/api/sessao", {})
         self.assertEqual(self.post("/api/item", {"c": s["c"], "item_id": "../x"})[0], 400)
         self.assertEqual(self.post("/api/token", dict(CONSENT, c="naoexiste-naoexiste"))[0], 403)
+
+
+class TestEsperarItem(unittest.TestCase):
+    """A Pluggy de verdade: enquanto a pessoa autoriza no app do banco, o item fica em WAITING_USER_INPUT."""
+
+    def _pluggy(self, sequencia):
+        p = conectar.pluggy.Pluggy("id", "segredo")
+        estados = iter(sequencia)
+        p.item = lambda item_id: next(estados)
+        p._req = lambda *a, **k: self.fail("não deveria mandar MFA no Open Finance de verdade")
+        return p
+
+    def test_espera_a_autorizacao_no_banco(self):
+        p = self._pluggy([{"status": "WAITING_USER_INPUT"}, {"status": "UPDATING"},
+                          {"status": "UPDATED", "executionStatus": "SUCCESS"}])
+        with unittest.mock.patch.object(conectar.pluggy.time, "sleep", lambda s: None):
+            self.assertEqual(p.esperar_item(ITEM)["status"], "UPDATED")
+
+    def test_tempo_esgotado_no_banco_e_erro(self):
+        p = self._pluggy([{"status": "OUTDATED", "executionStatus": "USER_INPUT_TIMEOUT"}])
+        with self.assertRaises(RuntimeError):
+            p.esperar_item(ITEM)
 
 
 class TestPublico(Base):
@@ -147,6 +180,69 @@ class TestPublico(Base):
         # voltando com o link, a mesma sessão aparece, já com consentimento
         self.assertTrue(self.post("/api/sessao", {"c": c})[1]["consentiu"])
         self.assertEqual(self.post("/api/token", {"c": c})[0], 200)
+
+    def test_tenta_de_novo_depois_de_erro(self):
+        c = conectar.criar_convites(1)[0]
+        self.post("/api/sessao", {"c": c})
+        self.post("/api/token", dict(CONSENT, c=c))
+        falhas = [True]
+        def processar_instavel(*a, **k):
+            if falhas.pop() if falhas else False:
+                raise RuntimeError("item ainda não estava pronto")
+            return processar_falso(*a, **k)
+        conectar.processar = processar_instavel
+        self.post("/api/item", {"c": c, "item_id": ITEM, "nome": "Itaú"})
+        self.assertEqual(self.esperar_ok(c)["bancos"][0]["estado"], "erro")
+        self.post("/api/webhook", {"event": "item/updated", "itemId": ITEM})  # a Pluggy avisa de novo
+        self.api.clientes[ITEM] = conectar.id_cliente(c)
+        self.post("/api/webhook", {"event": "item/updated", "itemId": ITEM})
+        for _ in range(100):
+            if self.estado(c)["bancos"][0]["estado"] == "ok":
+                break
+            time.sleep(0.02)
+        self.assertEqual(self.estado(c)["bancos"], [{"nome": "Itaú", "estado": "ok"}])
+
+    def test_retoma_depois_de_reiniciar(self):
+        c = conectar.criar_convites(1)[0]
+        self.post("/api/sessao", {"c": c})
+        self.post("/api/token", dict(CONSENT, c=c))
+        self.post("/api/item", {"c": c, "item_id": ITEM, "nome": "Itaú"})
+        self.esperar_ok(c)
+        outro = "87654321-4321-4321-4321-cba987654321"
+        dados = json.loads(conectar.CONVITES.read_text())
+        dados[c]["itens"].append(outro)  # um banco que ficou pela metade quando o servidor caiu
+        conectar.CONVITES.write_text(json.dumps(dados))
+        self.srv.sessoes.clear()
+        s = self.esperar_ok(c)  # ao reabrir o link, o servidor retoma sozinho
+        self.assertEqual(s["bancos"], [{"nome": "Itaú", "estado": "ok"}, {"nome": "Banco Teste", "estado": "ok"}])
+
+    def test_nao_perde_banco_de_sessao_anterior(self):
+        c = conectar.criar_convites(1)[0]
+        self.post("/api/sessao", {"c": c})
+        self.post("/api/token", dict(CONSENT, c=c))
+        antigo = "11111111-1111-1111-1111-111111111111"
+        dados = json.loads(conectar.CONVITES.read_text())
+        dados[c]["itens"] = [antigo]  # de uma sessão de antes do reinício
+        conectar.CONVITES.write_text(json.dumps(dados))
+        self.post("/api/item", {"c": c, "item_id": ITEM, "nome": "Itaú"})
+        self.esperar_ok(c)
+        self.assertEqual(json.loads(conectar.CONVITES.read_text())[c]["itens"], [antigo, ITEM])
+
+    def test_pessoa_sai_e_apaga_pelo_link(self):
+        c = conectar.criar_convites(1)[0]
+        self.post("/api/sessao", {"c": c})
+        self.post("/api/token", dict(CONSENT, c=c))
+        self.post("/api/item", {"c": c, "item_id": ITEM, "nome": "Itaú"})
+        self.esperar_ok(c)
+        (conectar.PASTA / "participante_BCDFGHJK.json").write_text("{}")
+        st, r = self.post("/api/sair", {"c": c})
+        self.assertEqual((st, r["ok"], r["conexoes"]), (200, True, 1))
+        self.assertEqual(self.api.apagados, [ITEM])
+        self.assertFalse((conectar.PASTA / "participante_BCDFGHJK.json").exists())
+        self.assertIn("participante", (conectar.PASTA / "exclusoes.csv").read_text().splitlines()[-1])
+        self.assertIn("excluido", json.loads(conectar.CONVITES.read_text())[c])
+        self.assertEqual(self.post("/api/sessao", {"c": c})[0], 403)   # o link morre
+        self.assertEqual(self.post("/api/sair", {"c": c})[0], 403)     # e não apaga duas vezes
 
     def test_convite_vencido(self):
         c = conectar.criar_convites(1)[0]

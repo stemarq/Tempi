@@ -116,6 +116,12 @@ details p { margin-top: 8px; color: var(--cinza); }
 @keyframes girar { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .giro { animation-duration: 3s; } }
 .erro { margin-top: 16px; color: var(--coral-texto); font-weight: 600; }
+/* sair do piloto: discreto, mas sempre à vista para quem já tem dados */
+.sair { display: block; margin-top: 36px; padding: 0; border: 0; background: none; font: 600 14px var(--f-body); color: var(--cinza); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.sair:hover { color: var(--coral-texto); }
+.btn-apagar { background: var(--coral-texto); }
+.btn-apagar:hover:not(:disabled) { background: #A82F14; }
+.confirma { margin-top: 16px; }
 .falta { margin-top: 16px; padding: 16px 18px; border-radius: 16px; border: 1px solid var(--lavanda-m); border-left: 4px solid var(--ultra); }
 
 /* pronto */

@@ -134,7 +134,8 @@
       <ul class="lista">
         <li>Ver os dados que temos de você, corrigir ou pedir a exclusão, a qualquer momento e sem dar motivo.</li>
         <li>Cancelar a autorização quando quiser, no app do seu banco ou falando com a gente.</li>
-        <li>No fim, você recebe um <strong>código de participante</strong>. Mande ele junto com o pedido. Perdeu o código? Peça assim mesmo: achamos você pelo link que recebeu.</li>
+        <li><strong>Sair na hora:</strong> pelo seu link, o botão "Sair do piloto e apagar meus dados" apaga tudo na mesma hora.</li>
+        <li>No fim, você recebe um <strong>código de participante</strong>. Mande ele junto com qualquer pedido. Perdeu o código ou o link? Peça assim mesmo: achamos você.</li>
       </ul>
       <p>Pedidos e dúvidas: <a href="mailto:stemarq.contato@gmail.com">stemarq.contato@gmail.com</a>, ou com quem te enviou o link.</p>
       <p>Quando você pede a exclusão, apagamos em até 15 dias os seus extratos, o seu perfil e os resultados dos testes, e desfazemos a conexão com o seu banco na Pluggy. Guardamos só o registro de que você consentiu e de que pediu a exclusão, com o código e sem dados financeiros. Se a previsão já tiver sido treinada com os seus dados, os próximos treinos são feitos sem eles.</p>
@@ -144,7 +145,7 @@
       <h3>Perguntas comuns</h3>
       <details><summary>A Tempi consegue fazer um Pix ou pagar algo com a minha conta?</summary><p>Não. A autorização do Open Finance é só para leitura. Nenhuma movimentação é possível.</p></details>
       <details><summary>Tenho conta em vários bancos. Preciso conectar todos?</summary><p>Conecte os bancos em que você recebe ou paga coisas no dia a dia. Com uma conta só, a previsão vê só parte da sua vida financeira, e o teste perde o sentido.</p></details>
-      <details><summary>Posso desistir no meio?</summary><p>Sim. É só parar aqui ou, depois, pedir a exclusão por <a href="mailto:stemarq.contato@gmail.com">stemarq.contato@gmail.com</a>.</p></details>
+      <details><summary>Posso desistir no meio?</summary><p>Sim. É só parar aqui ou, depois, abrir o seu link e usar o botão "Sair do piloto e apagar meus dados". Também dá para pedir por <a href="mailto:stemarq.contato@gmail.com">stemarq.contato@gmail.com</a>.</p></details>
       <details><summary>Recebo alguma coisa por participar?</summary><p>Não. A participação é voluntária e não dá direito a pagamento, relatório nem oferta. Você ajuda a treinar a previsão e pode sair quando quiser.</p></details>
     </div>
 
@@ -160,7 +161,7 @@
     <h2>Seu consentimento</h2>
     <p class="lead">As duas primeiras são necessárias para participar. A última é opcional.</p>
     <div class="opcoes">
-      <label class="check"><input type="checkbox" id="c-termo"><span><strong>Li e aceito o <a href="/termo.html" target="_blank" rel="noopener">termo de consentimento do piloto</a></strong> (versão 1, abre em outra aba), inclusive o compromisso de não divulgar as telas deste protótipo confidencial. Tenho 18 anos ou mais.</span></label>
+      <label class="check"><input type="checkbox" id="c-termo"><span><strong>Li e aceito o <a href="/termo.html" target="_blank" rel="noopener">termo de consentimento do piloto</a></strong> (versão 2, abre em outra aba), inclusive o compromisso de não divulgar as telas deste protótipo confidencial. Tenho 18 anos ou mais.</span></label>
       <label class="check"><input type="checkbox" id="c-uso"><span><strong>Autorizo o uso dos meus extratos, cartão, saldos e empréstimos para treinar e testar a IA da Tempi</strong>, como descrito na página anterior.</span></label>
       <label class="check opcional"><input type="checkbox" id="c-ia"><span>Autorizo usar assistentes de IA para ajudar na análise, sempre com os dados já protegidos por códigos ou somados com os de outras pessoas. <em>Opcional.</em></span></label>
     </div>
@@ -202,6 +203,7 @@
       <button class="btn btn-sec" id="conectar">Conectar um banco</button>
       <button class="btn" id="terminei" data-ir="5" disabled>Terminei</button>
     </div>
+    <button class="sair" type="button" data-sair hidden>Sair do piloto e apagar meus dados</button>
   </section>
 
   <!-- 5. Pronto -->
@@ -215,7 +217,7 @@
       <ul class="lista">
         <li>Seus dados já estão gravados com os códigos, sem nomes nem descrições.</li>
         <li>Vamos testar a previsão nos meses passados do seu extrato. Você não precisa fazer mais nada.</li>
-        <li>Quer sair? Peça a exclusão por <a href="mailto:stemarq.contato@gmail.com">stemarq.contato@gmail.com</a>, com o seu código. Apagamos tudo em até 15 dias.</li>
+        <li>Quer sair? Use o botão abaixo, a qualquer momento, por este mesmo link. Apaga tudo na hora.</li>
       </ul>
     </div>
     <div class="acoes">
@@ -223,6 +225,33 @@
       <button class="btn btn-sec" id="limpar">Encerrar e limpar a tela</button>
     </div>
     <p class="nota" id="pode-fechar" hidden>Pode fechar esta página.</p>
+    <button class="sair" type="button" data-sair>Sair do piloto e apagar meus dados</button>
+  </section>
+
+  <!-- 7. Confirmar a saída -->
+  <section class="etapa" data-etapa="7" hidden>
+    <p class="eyebrow">Sair do piloto</p>
+    <h2>Apagar seus dados?</h2>
+    <p class="lead">Se você confirmar, agora mesmo:</p>
+    <ul class="lista confirma">
+      <li>desfazemos a conexão com os seus bancos na Pluggy;</li>
+      <li>apagamos seus extratos, seu perfil de renda e os resultados dos testes;</li>
+      <li>este link deixa de funcionar.</li>
+    </ul>
+    <p class="nota" style="margin-top:16px">Não dá para desfazer. Guardamos só o registro de que você consentiu e de que pediu a exclusão, com o seu código e sem dados financeiros. Se a previsão já tiver sido treinada com os seus dados, os próximos treinos são feitos sem eles.</p>
+    <p class="erro" id="erro-sair" role="alert" hidden></p>
+    <div class="acoes">
+      <button class="btn btn-sec" type="button" id="sair-voltar">Voltar</button>
+      <button class="btn btn-apagar" type="button" id="sair-confirma">Apagar meus dados</button>
+    </div>
+  </section>
+
+  <!-- 8. Dados apagados -->
+  <section class="etapa" data-etapa="8" hidden>
+    <p class="eyebrow">Pronto</p>
+    <h2>Seus dados foram apagados</h2>
+    <p class="lead">Desfizemos a conexão com os seus bancos e apagamos o que tínhamos de você. Este link não funciona mais.</p>
+    <p class="nota" style="margin-top:16px">Se quiser, confira também no app do seu banco, em Open Finance: a autorização da Pluggy não deve mais aparecer como ativa. Obrigado por ter participado. Pode fechar esta página.</p>
   </section>
 
   <!-- Link inválido -->

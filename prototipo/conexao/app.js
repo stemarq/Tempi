@@ -17,7 +17,7 @@
   // ---------- etapas ----------
   function ir(n, foco = true) {
     $$(".etapa").forEach((e) => (e.hidden = Number(e.dataset.etapa) !== n));
-    $("#passos").hidden = n === 9;
+    $("#passos").hidden = n >= 7;
     $$(".passos li").forEach((li) => {
       const p = Number(li.dataset.passo);
       li.classList.toggle("atual", p === n);
@@ -88,6 +88,8 @@
     $("#processando").hidden = !processando;
     $("#terminei").disabled = processando || !algumOk;
     $("#conectar").textContent = (s.bancos || []).length ? "Conectar outro banco" : "Conectar um banco";
+    // quem já tem banco conectado pode sair e apagar tudo, pelo mesmo link
+    $$("[data-sair]").forEach((b) => { if (b.closest('[data-etapa="4"]')) b.hidden = !(s.bancos || []).length; });
 
     const f = $("#falta");
     if (s.faltam && s.faltam.length && !processando) {
@@ -157,6 +159,31 @@
     w.init();
   }
   $("#conectar").addEventListener("click", conectar);
+
+  // ---------- sair do piloto ----------
+  let voltarPara = 5;
+  $$("[data-sair]").forEach((b) => b.addEventListener("click", () => {
+    voltarPara = Number(b.closest(".etapa").dataset.etapa);
+    $("#erro-sair").hidden = true;
+    ir(7);
+  }));
+  $("#sair-voltar").addEventListener("click", () => ir(voltarPara));
+  $("#sair-confirma").addEventListener("click", async () => {
+    const botao = $("#sair-confirma");
+    botao.disabled = true; botao.textContent = "Apagando…";
+    try {
+      await post("/api/sair", { c: estado.c });
+      if (estado.vigia) { clearInterval(estado.vigia); estado.vigia = null; }
+      try { localStorage.removeItem("tempi-convite"); } catch (e) { /* navegação privada */ }
+      history.replaceState(null, "", "/");
+      ir(8);
+    } catch (e) {
+      const el = $("#erro-sair");
+      el.textContent = "Não conseguimos apagar agora. Tente de novo em instantes ou escreva para stemarq.contato@gmail.com.";
+      el.hidden = false;
+      botao.disabled = false; botao.textContent = "Apagar meus dados";
+    }
+  });
 
   // ---------- encerrar ----------
   $("#limpar").addEventListener("click", () => { location.href = "/"; });

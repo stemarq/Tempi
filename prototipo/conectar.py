@@ -56,7 +56,7 @@ PAINEL = RAIZ / "painel"
 PASTA = RAIZ / "dados_reais"
 CONVITES = PASTA / "convites.json"
 VALIDADE_CONVITE = timedelta(days=14)
-TERMO_VERSAO = "v1-2026-11-30"  # conexao/termo.html; mudou o termo, muda a versão
+TERMO_VERSAO = "v2-2026-12-01"  # conexao/termo.html; mudou o termo, muda a versão
 ESPERA_BANCO_S = 1200          # no celular a pessoa pode demorar no app do banco
 RE_ITEM = re.compile(r"^[0-9a-fA-F-]{36}$")
 RE_CONVITE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
@@ -118,6 +118,12 @@ class Servidor:
                 s.codigo = dados.get("codigo")
                 if not dados.get("aberto"):
                     alterar_convite(convite, aberto=agora())
+                feitos, nomes = set(dados.get("itens_ok") or []), dados.get("nomes") or {}
+                for i, item_id in enumerate(dados.get("itens") or []):
+                    if item_id in feitos:
+                        s.itens[item_id] = {"nome": nomes.get(item_id), "estado": "ok", "ordem": i}
+                    else:  # o servidor reiniciou antes de terminar este banco: retoma
+                        self.registrar(s, item_id)
                 return s
             return None
 
@@ -147,20 +153,23 @@ class Servidor:
             self.sessoes.pop(convite, None)
         return alterar_convite(convite, cancelado=agora())
 
-    def excluir(self, convite: str) -> dict | None:
+    def excluir(self, convite: str, origem: str = "painel") -> dict | None:
         """Pedido de exclusão: apaga as conexões na Pluggy e tudo o que temos da pessoa.
 
+        Vem do painel da responsável ou da própria pessoa, pelo link dela (origem="participante").
         Fica só a prova: a linha do consentimento (consentimentos.csv) e a da exclusão (exclusoes.csv),
         as duas só com o código.
         """
-        if convite not in ler_convites():
-            return None
+        com_convite = convite in ler_convites()
         with self.trava:  # o link para de funcionar na hora
+            if not com_convite and convite not in self.sessoes:
+                return None
             s = self.sessoes.pop(convite, None)
             itens_memoria = list(s.itens) if s else []
-        alterar_convite(convite, cancelado=agora())
+        if com_convite:
+            alterar_convite(convite, cancelado=agora())
         with self.trava_coleta:  # espera a coleta em andamento terminar, para não sobrar arquivo
-            dados = ler_convites()[convite]
+            dados = ler_convites().get(convite) or {}  # no modo presencial não há convite gravado
             codigo = dados.get("codigo") or (s.codigo if s else None)
             itens = sorted(set(dados.get("itens") or []) | set(itens_memoria))
             falhas, conexoes = [], 0
@@ -171,7 +180,9 @@ class Servidor:
                     traceback.print_exc()
                     falhas.append(item)
             arquivos = apagar_dados(codigo) if codigo else 0
-            registrar_exclusao(codigo, conexoes, len(falhas))
+            registrar_exclusao(codigo, conexoes, len(falhas), origem)
+            if not com_convite:
+                return {"codigo": codigo, "arquivos": arquivos, "conexoes": conexoes, "falhas": len(falhas)}
             with TRAVA_CONVITES:  # do convite fica só o que mostra que ele existiu e foi excluído
                 convites = ler_convites()
                 antigo = convites[convite]
@@ -190,12 +201,19 @@ class Servidor:
             if item_id in s.itens:
                 if nome and not s.itens[item_id]["nome"]:
                     s.itens[item_id]["nome"] = nome
+                if s.itens[item_id]["estado"] != "erro":
+                    return
+                # deu erro antes e chegou um aviso novo (a pessoa terminou no banco, ou a Pluggy atualizou): tenta de novo
+                s.itens[item_id]["estado"] = "processando"
+                threading.Thread(target=self._coletar, args=(s, item_id), daemon=True).start()
                 return
             if s.opcoes is None:
                 return
             s.itens[item_id] = {"nome": nome, "estado": "processando", "ordem": len(s.itens)}
             if self.publico:  # para poder apagar a conexão na Pluggy se a pessoa pedir exclusão
-                alterar_convite(s.convite, itens=list(s.itens))
+                # junta com o que já estava guardado: nunca perde um banco de uma sessão anterior
+                antes = (ler_convites().get(s.convite) or {}).get("itens") or []
+                alterar_convite(s.convite, itens=antes + [i for i in s.itens if i not in antes])
         threading.Thread(target=self._coletar, args=(s, item_id), daemon=True).start()
 
     def _coletar(self, s: Sessao, item_id: str) -> None:
@@ -210,8 +228,12 @@ class Servidor:
                     s.codigo, s.faltam = r["codigo"], r["faltam"]
                     s.itens[item_id]["estado"] = "ok"
                     bancos = [i["nome"] or "Banco" for i in s.itens.values() if i["estado"] == "ok"]
-                if self.publico:  # para o painel: o código da pessoa e quais bancos entraram
-                    alterar_convite(s.convite, codigo=r["codigo"], bancos=bancos, concluido=agora())
+                if self.publico:  # para o painel: o código da pessoa, quais bancos entraram e quais já foram baixados
+                    antes = ler_convites().get(s.convite) or {}
+                    feitos = sorted(set(antes.get("itens_ok") or []) | {item_id})
+                    nomes = dict(antes.get("nomes") or {}, **{item_id: s.itens[item_id]["nome"] or "Banco"})
+                    alterar_convite(s.convite, codigo=r["codigo"], bancos=bancos, itens_ok=feitos, nomes=nomes,
+                                    concluido=agora())
         except Exception:
             traceback.print_exc()  # só no console da responsável
             with self.trava:
@@ -299,15 +321,23 @@ def apagar_dados(codigo: str) -> int:
     return n
 
 
-def registrar_exclusao(codigo: str | None, conexoes: int, falhas: int) -> None:
+def registrar_exclusao(codigo: str | None, conexoes: int, falhas: int, origem: str = "painel") -> None:
+    """Prova da exclusão. `origem`: quem pediu (painel da responsável ou a própria pessoa, pelo link)."""
     arq = PASTA / "exclusoes.csv"
-    novo = not arq.exists()
+    cab = ["participante", "momento", "conexoes_pluggy_apagadas", "conexoes_com_falha", "pedido_por"]
     PASTA.mkdir(exist_ok=True)
+    if arq.exists():  # arquivos antigos não tinham a coluna de quem pediu
+        with arq.open(newline="", encoding="utf-8") as f:
+            linhas = list(csv.reader(f))
+        if linhas and "pedido_por" not in linhas[0]:
+            with arq.open("w", newline="", encoding="utf-8") as f:
+                csv.writer(f).writerows([cab] + [l + [""] for l in linhas[1:]])
+    novo = not arq.exists()
     with arq.open("a", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         if novo:
-            w.writerow(["participante", "momento", "conexoes_pluggy_apagadas", "conexoes_com_falha"])
-        w.writerow([codigo or "", agora(), conexoes, falhas])
+            w.writerow(cab)
+        w.writerow([codigo or "", agora(), conexoes, falhas, origem])
 
 
 def situacao(convite: str, dados: dict, srv: "Servidor") -> str:
@@ -421,6 +451,14 @@ class Handler(SimpleHTTPRequestHandler):
             except Exception:
                 traceback.print_exc()
                 return self._json(502, {"erro": "Não conseguimos falar com a Pluggy. Tente de novo em instantes."})
+
+        if self.path == "/api/sair":  # a pessoa sai do piloto e apaga os próprios dados, pelo link dela
+            r = srv.excluir(s.convite, origem="participante")
+            if r is None:
+                return self._json(403, {"erro": "Este link não vale mais."})
+            if r["falhas"]:
+                print(f"  exclusão pela pessoa: {r['falhas']} conexão(ões) na Pluggy falharam; tente pelo painel")
+            return self._json(200, {"ok": True, "conexoes": r["conexoes"]})
 
         if self.path == "/api/item":
             item = str(corpo.get("item_id") or "")

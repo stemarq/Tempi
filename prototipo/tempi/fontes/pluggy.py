@@ -111,16 +111,18 @@ class Pluggy:
         return self._req("GET", f"/items/{item_id}")
 
     def esperar_item(self, item_id: str, mfa: str | None = None, limite_s: int = 600) -> dict:
-        """Espera a coleta terminar. Se o conector pedir MFA, envia `mfa` (no sandbox: 123456)."""
+        """Espera a coleta terminar. Se o conector pedir MFA, envia `mfa` (no sandbox: 123456).
+
+        Sem `mfa` (Open Finance de verdade), WAITING_USER_INPUT quer dizer que a pessoa ainda está
+        autorizando no app do banco: só espera. Quem responde é ela, pelo widget e pelo banco.
+        """
         inicio = time.time()
         while time.time() - inicio < limite_s:
             it = self.item(item_id)
             st, ex = it.get("status"), it.get("executionStatus")
             if st == "UPDATED" and ex in ("SUCCESS", "PARTIAL_SUCCESS"):
                 return it
-            if st == "WAITING_USER_INPUT":
-                if not mfa:
-                    raise RuntimeError("O conector pediu MFA e nenhum código foi informado.")
+            if st == "WAITING_USER_INPUT" and mfa:
                 nome = (it.get("parameter") or {}).get("name", "token")
                 self._req("POST", f"/items/{item_id}/mfa", json={nome: mfa})
             elif st in ("LOGIN_ERROR", "OUTDATED") or ex in ("ERROR", "INVALID_CREDENTIALS", "ACCOUNT_LOCKED"):
