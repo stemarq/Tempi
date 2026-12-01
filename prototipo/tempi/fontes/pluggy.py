@@ -34,6 +34,14 @@ def carregar_env(caminho: Path = Path(".env")) -> None:
             os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
 
 
+class ErroColeta(RuntimeError):
+    """A Pluggy terminou a conexão sem dados. Guarda o motivo para a página explicar à pessoa."""
+
+    def __init__(self, status: str | None, execucao: str | None, detalhe=None):
+        super().__init__(f"Coleta falhou: status={status} executionStatus={execucao} {detalhe}")
+        self.status, self.execucao = status, execucao
+
+
 class Pluggy:
     def __init__(self, client_id: str | None = None, client_secret: str | None = None):
         self.client_id = client_id or os.environ.get("PLUGGY_CLIENT_ID")
@@ -126,7 +134,7 @@ class Pluggy:
                 nome = (it.get("parameter") or {}).get("name", "token")
                 self._req("POST", f"/items/{item_id}/mfa", json={nome: mfa})
             elif st in ("LOGIN_ERROR", "OUTDATED") or ex in ("ERROR", "INVALID_CREDENTIALS", "ACCOUNT_LOCKED"):
-                raise RuntimeError(f"Coleta falhou: status={st} executionStatus={ex} {it.get('statusDetail')}")
+                raise ErroColeta(st, ex, it.get("statusDetail"))
             time.sleep(3)
         raise TimeoutError("A coleta não terminou a tempo.")
 

@@ -181,6 +181,18 @@ class TestPublico(Base):
         self.assertTrue(self.post("/api/sessao", {"c": c})[1]["consentiu"])
         self.assertEqual(self.post("/api/token", {"c": c})[0], 200)
 
+    def test_mostra_o_motivo_do_erro(self):
+        c = conectar.criar_convites(1)[0]
+        self.post("/api/sessao", {"c": c})
+        self.post("/api/token", dict(CONSENT, c=c))
+        def negado(*a, **k):
+            raise conectar.pluggy.ErroColeta("LOGIN_ERROR", "USER_AUTHORIZATION_NOT_GRANTED")
+        conectar.processar = negado
+        self.post("/api/item", {"c": c, "item_id": ITEM, "nome": "Itaú"})
+        b = self.esperar_ok(c)["bancos"][0]
+        self.assertEqual(b["estado"], "erro")
+        self.assertIn("aprove todas as permissões", b["motivo"])
+
     def test_tenta_de_novo_depois_de_erro(self):
         c = conectar.criar_convites(1)[0]
         self.post("/api/sessao", {"c": c})
@@ -243,6 +255,22 @@ class TestPublico(Base):
         self.assertIn("excluido", json.loads(conectar.CONVITES.read_text())[c])
         self.assertEqual(self.post("/api/sessao", {"c": c})[0], 403)   # o link morre
         self.assertEqual(self.post("/api/sair", {"c": c})[0], 403)     # e não apaga duas vezes
+
+    def test_conexao_esquecida_de_quem_saiu_e_apagada(self):
+        c = conectar.criar_convites(1)[0]
+        self.post("/api/sessao", {"c": c})
+        self.post("/api/token", dict(CONSENT, c=c))
+        self.post("/api/sair", {"c": c})
+        esquecida = "22222222-2222-2222-2222-222222222222"  # o servidor nunca soube dela
+        self.api.clientes[esquecida] = conectar.id_cliente(c)
+        self.post("/api/webhook", {"event": "item/updated", "itemId": esquecida})
+        registro = conectar.PASTA / "exclusoes.csv"
+        for _ in range(100):
+            if esquecida in self.api.apagados and "aviso-pluggy" in registro.read_text():
+                break
+            time.sleep(0.02)
+        self.assertIn(esquecida, self.api.apagados)
+        self.assertIn("aviso-pluggy", (conectar.PASTA / "exclusoes.csv").read_text())
 
     def test_convite_vencido(self):
         c = conectar.criar_convites(1)[0]

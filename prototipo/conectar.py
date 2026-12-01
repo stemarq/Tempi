@@ -64,6 +64,29 @@ RE_CODIGO = re.compile(r"^[A-Za-z0-9]{4,32}$")
 TRAVA_CONVITES = threading.Lock()  # convites.json é lido e regravado por várias threads
 
 
+# O que dizer à pessoa quando um banco não conecta (executionStatus ou status da Pluggy).
+MOTIVOS = {
+    "USER_AUTHORIZATION_NOT_GRANTED": "O banco informou que a autorização não foi concluída. Tente de novo e aprove todas as permissões no app do banco, sem desmarcar nenhuma.",
+    "USER_INPUT_TIMEOUT": "O tempo para autorizar no app do banco acabou. Tente de novo e conclua a autorização no app.",
+    "USER_AUTHORIZATION_PENDING": "Falta concluir a autorização no app do banco. Tente de novo e confirme no app.",
+    "INVALID_CREDENTIALS": "O banco recusou o acesso. Confira no app do banco e tente de novo.",
+    "ACCOUNT_LOCKED": "O banco informou que o acesso está bloqueado. Resolva no app do banco e tente de novo.",
+    "SITE_NOT_AVAILABLE": "O banco está fora do ar ou instável agora. Tente de novo mais tarde.",
+    "CONNECTION_ERROR": "O banco está fora do ar ou instável agora. Tente de novo mais tarde.",
+    "ERROR": "O banco devolveu um erro. Tente de novo daqui a pouco.",
+}
+MOTIVO_TEMPO = "A conexão demorou demais para terminar. Tente de novo."
+MOTIVO_PADRAO = "Não conseguimos baixar os dados desse banco. Tente de novo."
+
+
+def motivo(erro: Exception) -> str:
+    if isinstance(erro, pluggy.ErroColeta):
+        return MOTIVOS.get(erro.execucao or "") or MOTIVOS.get(erro.status or "") or MOTIVO_PADRAO
+    if isinstance(erro, TimeoutError):
+        return MOTIVO_TEMPO
+    return MOTIVO_PADRAO
+
+
 def id_cliente(convite: str) -> str:
     """O que vai para a Pluggy como clientUserId: um resumo do convite, não o convite."""
     return hashlib.sha256(convite.encode()).hexdigest()[:24]
@@ -80,7 +103,9 @@ class Sessao:
     def estado(self) -> dict:
         bancos = sorted(self.itens.values(), key=lambda i: i["ordem"])
         return {"valido": True, "consentiu": self.opcoes is not None,
-                "bancos": [{"nome": b["nome"] or "Banco", "estado": b["estado"]} for b in bancos],
+                "bancos": [dict({"nome": b["nome"] or "Banco", "estado": b["estado"]},
+                                **({"motivo": b["motivo"]} if b["estado"] == "erro" and b.get("motivo") else {}))
+                           for b in bancos],
                 "codigo": self.codigo, "faltam": self.faltam}
 
 
@@ -234,17 +259,29 @@ class Servidor:
                     nomes = dict(antes.get("nomes") or {}, **{item_id: s.itens[item_id]["nome"] or "Banco"})
                     alterar_convite(s.convite, codigo=r["codigo"], bancos=bancos, itens_ok=feitos, nomes=nomes,
                                     concluido=agora())
-        except Exception:
+        except Exception as e:
             traceback.print_exc()  # só no console da responsável
             with self.trava:
                 s.itens[item_id]["estado"] = "erro"
+                s.itens[item_id]["motivo"] = motivo(e)
 
     def webhook(self, item_id: str) -> None:
         try:
             item = self.api().item(item_id)
-            s = self.por_cliente(item.get("clientUserId") or "")
+            cliente = item.get("clientUserId") or ""
+            s = self.por_cliente(cliente)
             if s:
                 self.registrar(s, item_id, (item.get("connector") or {}).get("name"))
+                return
+            # rede de segurança: conexão de quem já saiu do piloto (ou teve o convite cancelado) não fica na Pluggy
+            dono = next((c for c, d in ler_convites().items()
+                         if id_cliente(c) == cliente and (d.get("excluido") or d.get("cancelado"))), None)
+            if dono:
+                self.api().apagar_item(item_id)
+                registrar_exclusao((ler_convites().get(dono) or {}).get("codigo"), 1, 0, "aviso-pluggy")
+                print(f"  conexão {item_id} de convite encerrado: apagada na Pluggy")
+            else:
+                print(f"  aviso da Pluggy sem convite válido: conexão {item_id}")  # para não perder o rastro
         except Exception:
             traceback.print_exc()
 

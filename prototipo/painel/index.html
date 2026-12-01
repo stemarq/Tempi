@@ -155,9 +155,18 @@
     return j;
   }
 
+  // Mensagem do convite. "[nome]" fica para você trocar no WhatsApp: o painel não guarda nomes.
+  // A validade sai com a data real, porque o link pode ser copiado dias depois de criado.
   function mensagem(c) {
-    return `Oi! Este é o seu link para participar do piloto da Tempi: ${c.link}\n`
-         + `Lá explicamos com calma para que servem os dados e como cuidamos deles. O link é só seu e vale até ${data(c.expira)}.`;
+    return [
+      "Oi, [nome]! Tudo bem?",
+      "Estou criando a Tempi, uma ferramenta que ajuda as pessoas a pagar as contas num valor e num ritmo que cabem no mês delas. Para isso, preciso entender como o dinheiro entra e sai na vida real, e queria te convidar para participar do teste.",
+      "Como funciona: você abre o link, lê como os dados são usados e conecta os bancos que usa no dia a dia. A conexão é pelo Open Finance, o sistema oficial do Banco Central: você autoriza no app do próprio banco e não passa nenhuma senha para a gente.",
+      "Seus dados: a gente só lê o extrato e não mexe em nada. Nome, CPF e números de conta são trocados por códigos antes de qualquer análise, e você pode cancelar o acesso quando quiser.",
+      "Leva uns 10 minutos. Conecte todos os bancos que você usa no dia a dia: onde cai sua renda, de onde saem as contas e o cartão. É um de cada vez, e cada banco leva uns 2 minutos. Sem algum deles, a análise fica incompleta.",
+      `Seu link (pessoal, vale até ${data(c.expira)}):\n${c.link}`,
+      "Qualquer dúvida, é só me chamar. Obrigada! 💜",
+    ].join("\n\n");
   }
   async function copiar(texto, ok) {
     try { await navigator.clipboard.writeText(texto); aviso(ok); }

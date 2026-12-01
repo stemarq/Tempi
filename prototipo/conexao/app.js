@@ -81,6 +81,12 @@
       det.className = "nota";
       det.textContent = ROTULO[b.estado] || "";
       li.append(nome, det);
+      if (b.estado === "erro" && b.motivo) {  // o porquê, em linguagem simples
+        const m = document.createElement("p");
+        m.className = "motivo";
+        m.textContent = b.motivo;
+        li.append(m);
+      }
       ul.append(li);
     });
     const processando = (s.bancos || []).some((b) => b.estado === "processando");
@@ -149,7 +155,10 @@
         const item = (e && e.data && e.data.item) || {};
         const codigo = (e && e.code) || item.executionStatus || "";
         console.error("[Tempi] erro da Pluggy", e);
+        const texto = `${(e && e.message) || ""} ${codigo}`.toLowerCase();
         if (item.executionStatus === "USER_AUTHORIZATION_PENDING") erro("Falta concluir a autorização no app do seu banco.");
+        else if (/already|duplicad|já existe|ja existe/.test(texto))
+          erro("Este banco já está conectado com a Tempi. Se você saiu do piloto há pouco, espere alguns minutos e tente de novo, ou fale com a gente por stemarq.contato@gmail.com.");
         else erro("A conexão não foi concluída. Você pode tentar de novo ou escolher outro banco."
                   + (codigo ? ` (código da Pluggy: ${codigo})` : ""));
         atualizar();
