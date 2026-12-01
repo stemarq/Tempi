@@ -370,7 +370,19 @@ class Handler(SimpleHTTPRequestHandler):
         if url.path == "/api/estado":
             s = srv.sessao((parse_qs(url.query).get("c") or [""])[0])
             return self._json(200, s.estado() if s else {"valido": False})
+        if url.path == "/api/webhook":  # a Pluggy (ou um navegador) confere se o endereço existe
+            return self._json(200, {"ok": True})
+        if url.path.startswith("/c/"):  # link do convite e volta do app do banco: a mesma página
+            self.path = "/index.html"
         return super().do_GET()
+
+    def do_HEAD(self):
+        if urlparse(self.path).path == "/api/webhook":
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.end_headers()
+            return
+        return super().do_HEAD()
 
     def do_POST(self):
         corpo, srv = self._corpo(), self.servidor
@@ -402,7 +414,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json(400, {"erro": "Falta o consentimento ou o perfil de renda."})
             extra = {}
             if srv.publico:
-                extra = {"oauth_redirect": f"{srv.publico}/?c={s.convite}", "webhook": f"{srv.publico}/api/webhook"}
+                # o convite vai no caminho, não depois do "?": a volta do banco pode mexer nos parâmetros
+                extra = {"oauth_redirect": f"{srv.publico}/c/{s.convite}", "webhook": f"{srv.publico}/api/webhook"}
             try:
                 return self._json(200, {"token": srv.api().connect_token(id_cliente(s.convite), **extra)})
             except Exception:
@@ -457,7 +470,7 @@ class PainelHandler(SimpleHTTPRequestHandler):
         if urlparse(self.path).path == "/api/convites":
             srv, lista = self.servidor, []
             for c, d in ler_convites().items():
-                lista.append({"c": c, "link": f"{srv.publico}/?c={c}", "rotulo": d.get("rotulo"),
+                lista.append({"c": c, "link": f"{srv.publico}/c/{c}", "rotulo": d.get("rotulo"),
                               "criado": d.get("criado"), "expira": d.get("expira"),
                               "situacao": situacao(c, d, srv), "codigo": d.get("codigo"),
                               "bancos": d.get("bancos") or [],
@@ -511,7 +524,7 @@ def main():
             ap.error("--convite precisa de --publico, para montar o link")
         print(f"Links de convite (valem {VALIDADE_CONVITE.days} dias, um por pessoa):")
         for c in criar_convites(args.convite):
-            print(f"  {publico}/?c={c}")
+            print(f"  {publico}/c/{c}")
         print("Se o endereço do túnel mudar, o convite continua valendo: troque só o começo do link.")
         return
 

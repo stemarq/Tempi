@@ -109,6 +109,21 @@ class TestLocal(Base):
 class TestPublico(Base):
     publico = "https://piloto.exemplo.dev"
 
+    def test_webhook_responde_a_conferencia(self):
+        with urllib.request.urlopen(self.url + "/api/webhook") as r:
+            self.assertEqual(r.status, 200)
+        req = urllib.request.Request(self.url + "/api/webhook", method="HEAD")
+        with urllib.request.urlopen(req) as r:
+            self.assertEqual(r.status, 200)
+
+    def test_link_no_caminho_abre_a_pagina(self):
+        c = conectar.criar_convites(1)[0]
+        with urllib.request.urlopen(f"{self.url}/c/{c}") as r:
+            html = r.read().decode()
+        self.assertEqual(r.status, 200)
+        self.assertIn('src="/app.js"', html)  # caminhos absolutos: funcionam dentro de /c/
+        self.assertIn('href="/termo.html"', html)
+
     def test_sem_convite_nao_entra(self):
         self.assertEqual(self.post("/api/sessao", {})[0], 403)
         self.assertEqual(self.post("/api/sessao", {"c": "inventado-inventado"})[0], 403)
@@ -119,7 +134,7 @@ class TestPublico(Base):
         self.assertEqual(st, 200)
         self.post("/api/token", dict(CONSENT, c=c))
         tok = self.api.tokens[-1]
-        self.assertEqual(tok["oauth_redirect"], f"{self.publico}/?c={c}")
+        self.assertEqual(tok["oauth_redirect"], f"{self.publico}/c/{c}")
         self.assertEqual(tok["webhook"], f"{self.publico}/api/webhook")
         self.assertNotIn(c, tok["cliente"])  # a Pluggy recebe um resumo, não o convite
         # o servidor reiniciou enquanto a pessoa estava no app do banco
@@ -191,7 +206,7 @@ class TestPainel(Base):
         self.assertEqual(st, 200)
         c = r["criados"][0]
         x = self.situacao(c)
-        self.assertEqual((x["situacao"], x["rotulo"], x["link"]), ("novo", "A.S.", f"{self.publico}/?c={c}"))
+        self.assertEqual((x["situacao"], x["rotulo"], x["link"]), ("novo", "A.S.", f"{self.publico}/c/{c}"))
         self.post("/api/sessao", {"c": c})
         self.assertEqual(self.situacao(c)["situacao"], "abriu")
         self.post("/api/token", dict(CONSENT, c=c))

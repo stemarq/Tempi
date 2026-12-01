@@ -4,8 +4,15 @@
 (() => {
   const $ = (s) => document.querySelector(s);
   const $$ = (s) => [...document.querySelectorAll(s)];
-  const params = new URLSearchParams(location.search);
-  const estado = { c: params.get("c"), perfil: null, sandbox: false, publico: false, sessao: null, vigia: null };
+  // O convite vem no caminho (/c/XYZ) ou, nos links antigos, em ?c=XYZ. A volta do app do banco
+  // pode grudar parâmetros no endereço, então só vale o trecho com cara de convite. Se ele sumir,
+  // usa o último guardado neste celular.
+  const RE_CONVITE = /^[A-Za-z0-9_-]{16,64}/;
+  const doEndereco = (location.pathname.match(/^\/c\/([^/?#]+)/) || [])[1]
+    || new URLSearchParams(location.search).get("c") || "";
+  const lido = (doEndereco.match(RE_CONVITE) || [])[0] || null;
+  const guardado = (() => { try { return localStorage.getItem("tempi-convite"); } catch (e) { return null; } })();
+  const estado = { c: lido || guardado, perfil: null, sandbox: false, publico: false, sessao: null, vigia: null };
 
   // ---------- etapas ----------
   function ir(n, foco = true) {
@@ -168,6 +175,11 @@
       $(".dica").hidden = !estado.publico;
       const s = await post("/api/sessao", { c: estado.c });
       estado.c = s.c;
+      if (estado.publico) {
+        try { localStorage.setItem("tempi-convite", s.c); } catch (e) { /* navegação privada */ }
+        // deixa o endereço limpo e no formato novo, para recarregar sem perder o convite
+        if (location.pathname !== `/c/${s.c}` || location.search) history.replaceState(null, "", `/c/${s.c}`);
+      }
       if (s.consentiu && (s.bancos || []).length) {  // voltou do app do banco, ou abriu o link de novo
         aplicar(s);
         ir(4, false);
