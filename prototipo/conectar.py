@@ -42,7 +42,9 @@ import os
 import re
 import secrets
 import threading
+import time
 import traceback
+import urllib.request
 import webbrowser
 from datetime import datetime, timedelta
 from functools import partial
@@ -50,6 +52,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+import dashboard
 from tempi.fontes import pluggy
 from tempi.fontes.coleta import PERFIS, processar
 
@@ -65,6 +68,9 @@ RE_ITEM = re.compile(r"^[0-9a-fA-F-]{36}$")
 RE_CONVITE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
 RE_CODIGO = re.compile(r"^[A-Za-z0-9]{4,32}$")
 TRAVA_CONVITES = threading.Lock()  # convites.json é lido e regravado por várias threads
+TRAVA_EVENTOS = threading.Lock()
+RE_EVENTO = re.compile(r"^[a-z_/]{1,40}$")
+RE_ERRO = re.compile(r"^[A-Z0-9_]{1,60}$")
 
 
 # O que dizer à pessoa quando um banco não conecta (executionStatus ou status da Pluggy).
@@ -245,13 +251,17 @@ class Servidor:
         threading.Thread(target=self._coletar, args=(s, item_id), daemon=True).start()
 
     def _coletar(self, s: Sessao, item_id: str) -> None:
+        inicio = None
         try:
             if not s.itens[item_id]["nome"]:
                 s.itens[item_id]["nome"] = ((self.api().item(item_id).get("connector") or {}).get("name"))
             with self.trava_coleta:
                 if self.sessoes.get(s.convite) is not s:  # excluída ou cancelada enquanto esperava
                     return
+                inicio = time.monotonic()
                 r = processar(self.api(), item_id, s.opcoes, PASTA, self.sandbox, limite_s=ESPERA_BANCO_S)
+                registrar_evento("coleta", banco=s.itens[item_id]["nome"] or "Banco", ok=True,
+                                 duracao_s=round(time.monotonic() - inicio, 1))
                 with self.trava:
                     s.codigo, s.faltam = r["codigo"], r["faltam"]
                     s.itens[item_id]["estado"] = "ok"
@@ -260,15 +270,22 @@ class Servidor:
                     antes = ler_convites().get(s.convite) or {}
                     feitos = sorted(set(antes.get("itens_ok") or []) | {item_id})
                     nomes = dict(antes.get("nomes") or {}, **{item_id: s.itens[item_id]["nome"] or "Banco"})
+                    extra = {}
+                    if not antes.get("qualificado") and dashboard.qualificado({"itens_ok": feitos, "nomes": nomes}):
+                        extra["qualificado"] = agora()  # para o ritmo da meta no Dashboard
                     alterar_convite(s.convite, codigo=r["codigo"], bancos=bancos, itens_ok=feitos, nomes=nomes,
-                                    concluido=agora())
+                                    faltam=list(r.get("faltam") or []), concluido=agora(), **extra)
         except Exception as e:
             traceback.print_exc()  # só no console da responsável
+            if inicio is not None:
+                registrar_evento("coleta", banco=s.itens[item_id]["nome"] or "Banco", ok=False, erro=codigo_erro(e),
+                                 duracao_s=round(time.monotonic() - inicio, 1))
             with self.trava:
                 s.itens[item_id]["estado"] = "erro"
                 s.itens[item_id]["motivo"] = motivo(e)
 
-    def webhook(self, item_id: str) -> None:
+    def webhook(self, item_id: str, evento: str = "", erro: str = "") -> None:
+        falhou = False
         try:
             item = self.api().item(item_id)
             cliente = item.get("clientUserId") or ""
@@ -287,10 +304,49 @@ class Servidor:
                 print(f"  aviso da Pluggy sem convite válido: conexão {item_id}")  # para não perder o rastro
         except Exception:
             traceback.print_exc()
+            falhou = True
+        finally:
+            registrar_webhook(evento, erro, falhou)
 
 
 def agora() -> str:
     return datetime.now().isoformat(timespec="seconds")
+
+
+def arquivo_eventos() -> Path:
+    return PASTA / "eventos.jsonl"
+
+
+def registrar_evento(tipo: str, **campos) -> None:
+    """Uma linha por aviso da Pluggy ou coleta, para o Dashboard. Sem convite, código, nome ou valor."""
+    linha = json.dumps(dict({"t": agora(), "tipo": tipo}, **campos), ensure_ascii=False)
+    try:
+        with TRAVA_EVENTOS:
+            PASTA.mkdir(exist_ok=True)
+            with arquivo_eventos().open("a", encoding="utf-8") as f:
+                f.write(linha + "\n")
+    except OSError:
+        traceback.print_exc()  # o registro nunca derruba a coleta
+
+
+def registrar_webhook(evento: str, erro: str, falhou: bool) -> None:
+    """Com erro: a Pluggy avisou item/error, ou o servidor não conseguiu tratar o aviso."""
+    campos = {"evento": evento if RE_EVENTO.match(evento or "") else "",
+              "ok": not falhou and evento != "item/error"}
+    if erro and RE_ERRO.match(erro):
+        campos["erro"] = erro
+    elif falhou:
+        campos["erro"] = "FALHA_NO_SERVIDOR"
+    registrar_evento("webhook", **campos)
+
+
+def codigo_erro(e: Exception) -> str:
+    """O código da Pluggy (executionStatus ou status), ou um nosso quando o erro não veio dela."""
+    if isinstance(e, pluggy.ErroColeta):
+        return e.execucao or e.status or "ERRO_PLUGGY"
+    if isinstance(e, TimeoutError):
+        return "TEMPO_ESGOTADO"
+    return "FALHA_NO_SERVIDOR"
 
 
 def ler_convites() -> dict:
@@ -399,6 +455,42 @@ def situacao(convite: str, dados: dict, srv: "Servidor") -> str:
     return "novo"
 
 
+class Tunel:
+    """O endereço público responde? Pergunta ao próprio /api/webhook pelo túnel, no máximo 1 vez por minuto."""
+
+    def __init__(self, intervalo_s: int = 60):
+        self.intervalo_s, self._trava = intervalo_s, threading.Lock()
+        self._ultimo, self._quando = None, 0.0
+
+    def estado(self, publico: str | None) -> dict | None:
+        if not publico:
+            return None
+        with self._trava:
+            if self._ultimo is None or time.monotonic() - self._quando >= self.intervalo_s:
+                self._ultimo, self._quando = self._conferir(publico), time.monotonic()
+            return self._ultimo
+
+    @staticmethod
+    def _conferir(publico: str) -> dict:
+        req = urllib.request.Request(f"{publico}/api/webhook", method="HEAD")
+        try:
+            with urllib.request.urlopen(req, timeout=5) as r:
+                ok = r.status == 200
+        except Exception:
+            ok = False
+        return {"ativo": ok, "conferido": agora()}
+
+
+TUNEL = Tunel()
+
+
+def dados_dashboard(srv: "Servidor") -> dict:
+    convites = ler_convites()
+    conectando = {c for c in convites if srv.andamento(c) == "conectando"}
+    return dashboard.montar(convites, dashboard.ler_eventos(arquivo_eventos()), datetime.now(),
+                            dashboard.config(), PERFIS, conectando, TUNEL.estado(srv.publico))
+
+
 def consentimento_ok(corpo: dict) -> bool:
     return corpo.get("termo") is True and corpo.get("uso") is True and corpo.get("perfil") in PERFIS
 
@@ -458,8 +550,13 @@ class Handler(SimpleHTTPRequestHandler):
         corpo, srv = self._corpo(), self.servidor
         if self.path == "/api/webhook":  # a Pluggy avisa: responde logo e confere em segundo plano
             item = str(corpo.get("itemId") or "")
+            evento = str(corpo.get("event") or "")
+            erro = corpo.get("error")
+            erro = str((erro.get("code") if isinstance(erro, dict) else erro) or "")
             if RE_ITEM.match(item):
-                threading.Thread(target=srv.webhook, args=(item,), daemon=True).start()
+                threading.Thread(target=srv.webhook, args=(item, evento, erro), daemon=True).start()
+            else:  # aviso sem conexão (ex.: status de um conector): conta como recebido
+                registrar_webhook(evento, erro, False)
             return self._json(200, {"ok": True})
 
         if self.path == "/api/sessao":
@@ -608,6 +705,8 @@ class PainelHandler(SimpleHTTPRequestHandler):
                               "perfil": PERFIS.get((d.get("opcoes") or {}).get("perfil"))})
             lista.sort(key=lambda x: x["criado"] or "", reverse=True)
             return self._json(200, {"publico": srv.publico, "sandbox": srv.sandbox, "convites": lista})
+        if urlparse(self.path).path == "/api/dashboard":
+            return self._json(200, dados_dashboard(self.servidor))
         return super().do_GET()
 
     def do_POST(self):
