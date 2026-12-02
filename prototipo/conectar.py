@@ -54,7 +54,8 @@ from urllib.parse import parse_qs, urlparse
 
 import dashboard
 from tempi.fontes import pluggy
-from tempi.fontes.coleta import PERFIS, processar
+from tempi.fontes import arquivo
+from tempi.fontes.coleta import PERFIS, processar, processar_arquivo
 
 RAIZ = Path(__file__).parent
 PAGINA = RAIZ / "conexao"
@@ -62,11 +63,13 @@ PAINEL = RAIZ / "painel"
 PASTA = RAIZ / "dados_reais"
 CONVITES = PASTA / "convites.json"
 VALIDADE_CONVITE = timedelta(days=14)
-TERMO_VERSAO = "v2-2026-12-01"  # conexao/termo.html; mudou o termo, muda a versão
+TERMO_VERSAO = "v3-2026-12-02"  # conexao/termo.html; mudou o termo, muda a versão
 ESPERA_BANCO_S = 1200          # no celular a pessoa pode demorar no app do banco
 RE_ITEM = re.compile(r"^[0-9a-fA-F-]{36}$")
 RE_CONVITE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
 RE_CODIGO = re.compile(r"^[A-Za-z0-9]{4,32}$")
+BANCOS_ARQUIVO = ["Nubank", "Itaú", "Bradesco", "Banco do Brasil", "Caixa", "Santander", "Inter", "C6 Bank",
+                  "PicPay", "Mercado Pago", "PagBank", "Neon", "BTG Pactual", "Sicoob", "Sicredi"]
 TRAVA_CONVITES = threading.Lock()  # convites.json é lido e regravado por várias threads
 TRAVA_EVENTOS = threading.Lock()
 RE_EVENTO = re.compile(r"^[a-z_/]{1,40}$")
@@ -108,14 +111,20 @@ class Sessao:
         self.itens: dict[str, dict] = {}         # item_id -> {"nome", "estado", "ordem"}
         self.codigo: str | None = None
         self.faltam: list = []
+        self.segundo_banco: str | None = None    # "conectou", "so_tem_um" ou None (não respondeu)
+
+    def bancos_ok(self) -> set:
+        return dashboard.bancos_ok({"itens_ok": [i for i, b in self.itens.items() if b["estado"] == "ok"],
+                                    "nomes": {i: b["nome"] for i, b in self.itens.items()}})
 
     def estado(self) -> dict:
         bancos = sorted(self.itens.values(), key=lambda i: i["ordem"])
         return {"valido": True, "consentiu": self.opcoes is not None,
                 "bancos": [dict({"nome": b["nome"] or "Banco", "estado": b["estado"]},
-                                **({"motivo": b["motivo"]} if b["estado"] == "erro" and b.get("motivo") else {}))
+                                **({"motivo": b["motivo"]} if b["estado"] == "erro" and b.get("motivo") else {}),
+                                **({"arquivo": True} if b.get("arquivo") else {}))
                            for b in bancos],
-                "codigo": self.codigo, "faltam": self.faltam}
+                "codigo": self.codigo, "faltam": self.faltam, "segundo_banco": self.segundo_banco}
 
 
 class Servidor:
@@ -150,6 +159,7 @@ class Servidor:
                 dados = ler_convites()[convite]
                 s.opcoes = dados.get("opcoes")  # o servidor pode ter reiniciado
                 s.codigo = dados.get("codigo")
+                s.segundo_banco = dados.get("segundo_banco")
                 if not dados.get("aberto"):
                     alterar_convite(convite, aberto=agora())
                 feitos, nomes = set(dados.get("itens_ok") or []), dados.get("nomes") or {}
@@ -158,6 +168,8 @@ class Servidor:
                         s.itens[item_id] = {"nome": nomes.get(item_id), "estado": "ok", "ordem": i}
                     else:  # o servidor reiniciou antes de terminar este banco: retoma
                         self.registrar(s, item_id)
+                for item_id in dados.get("arquivos") or []:
+                    s.itens[item_id] = {"nome": nomes.get(item_id), "estado": "ok", "ordem": len(s.itens), "arquivo": True}
                 return s
             return None
 
@@ -199,7 +211,7 @@ class Servidor:
             if not com_convite and convite not in self.sessoes:
                 return None
             s = self.sessoes.pop(convite, None)
-            itens_memoria = list(s.itens) if s else []
+            itens_memoria = [i for i, b in s.itens.items() if not b.get("arquivo")] if s else []
         if com_convite:
             alterar_convite(convite, cancelado=agora())
         with self.trava_coleta:  # espera a coleta em andamento terminar, para não sobrar arquivo
@@ -259,22 +271,11 @@ class Servidor:
                 if self.sessoes.get(s.convite) is not s:  # excluída ou cancelada enquanto esperava
                     return
                 inicio = time.monotonic()
-                r = processar(self.api(), item_id, s.opcoes, PASTA, self.sandbox, limite_s=ESPERA_BANCO_S)
+                r = processar(self.api(), item_id, s.opcoes, PASTA, self.sandbox, limite_s=ESPERA_BANCO_S,
+                              codigo=s.codigo)
                 registrar_evento("coleta", banco=s.itens[item_id]["nome"] or "Banco", ok=True,
                                  duracao_s=round(time.monotonic() - inicio, 1))
-                with self.trava:
-                    s.codigo, s.faltam = r["codigo"], r["faltam"]
-                    s.itens[item_id]["estado"] = "ok"
-                    bancos = [i["nome"] or "Banco" for i in s.itens.values() if i["estado"] == "ok"]
-                if self.publico:  # para o painel: o código da pessoa, quais bancos entraram e quais já foram baixados
-                    antes = ler_convites().get(s.convite) or {}
-                    feitos = sorted(set(antes.get("itens_ok") or []) | {item_id})
-                    nomes = dict(antes.get("nomes") or {}, **{item_id: s.itens[item_id]["nome"] or "Banco"})
-                    extra = {}
-                    if not antes.get("qualificado") and dashboard.qualificado({"itens_ok": feitos, "nomes": nomes}):
-                        extra["qualificado"] = agora()  # para o ritmo da meta no Dashboard
-                    alterar_convite(s.convite, codigo=r["codigo"], bancos=bancos, itens_ok=feitos, nomes=nomes,
-                                    faltam=list(r.get("faltam") or []), concluido=agora(), **extra)
+                self._banco_ok(s, item_id, r)
         except Exception as e:
             traceback.print_exc()  # só no console da responsável
             if inicio is not None:
@@ -283,6 +284,65 @@ class Servidor:
             with self.trava:
                 s.itens[item_id]["estado"] = "erro"
                 s.itens[item_id]["motivo"] = motivo(e)
+
+    def _banco_ok(self, s: Sessao, item_id: str, r: dict) -> None:
+        """Um banco da pessoa foi gravado (pela Pluggy ou por arquivo). Chamado com trava_coleta."""
+        with self.trava:
+            s.codigo, s.faltam = r["codigo"], r["faltam"]
+            s.itens[item_id]["estado"] = "ok"
+            bancos = [i["nome"] or "Banco" for i in s.itens.values() if i["estado"] == "ok"]
+            if len(s.bancos_ok()) >= 2:
+                s.segundo_banco = "conectou"
+        if self.publico:  # para o painel: o código da pessoa, quais bancos entraram e quais já foram baixados
+            antes = ler_convites().get(s.convite) or {}
+            feitos = sorted(set(antes.get("itens_ok") or []) | {item_id})
+            nomes = dict(antes.get("nomes") or {}, **{item_id: s.itens[item_id]["nome"] or "Banco"})
+            extra = {}
+            if s.itens[item_id].get("arquivo"):
+                extra["arquivos"] = sorted(set(antes.get("arquivos") or []) | {item_id})
+            if dashboard.qualificado({"itens_ok": feitos, "nomes": nomes}):
+                extra["segundo_banco"] = s.segundo_banco = "conectou"  # vale mais que um "só tenho um" de antes
+                if not antes.get("qualificado"):
+                    extra["qualificado"] = agora()  # para o ritmo da meta no Dashboard
+            alterar_convite(s.convite, codigo=r["codigo"], bancos=bancos, itens_ok=feitos, nomes=nomes,
+                            faltam=list(r.get("faltam") or []), concluido=agora(), **extra)
+
+    def enviar_arquivo(self, s: Sessao, conteudo: bytes, banco: str) -> dict:
+        """Extrato em arquivo, para quem não conseguiu conectar o banco. Lê, protege e grava na hora.
+        Devolve o estado da sessão ou {"erro": mensagem para a pessoa}."""
+        if s.opcoes is None:
+            return {"erro": "Falta o consentimento."}
+        with self.trava_coleta:
+            if self.sessoes.get(s.convite) is not s:
+                return {"erro": "Este link não vale mais."}
+            try:
+                r = processar_arquivo(conteudo, banco, id_cliente(s.convite), s.opcoes, PASTA, self.sandbox,
+                                      codigo=s.codigo)
+            except arquivo.ErroArquivo as e:
+                registrar_evento("arquivo", banco=banco, formato=arquivo.formato(conteudo), ok=False, erro=e.codigo)
+                return {"erro": str(e)}
+            except Exception:
+                traceback.print_exc()
+                registrar_evento("arquivo", banco=banco, formato=arquivo.formato(conteudo), ok=False,
+                                 erro="FALHA_NO_SERVIDOR")
+                return {"erro": "Não conseguimos ler este arquivo. Tente de novo ou envie em outro formato."}
+            item_id = r["conta"]  # o mesmo banco enviado de novo substitui o anterior
+            with self.trava:
+                ordem = s.itens[item_id]["ordem"] if item_id in s.itens else len(s.itens)
+                s.itens[item_id] = {"nome": banco, "estado": "processando", "ordem": ordem, "arquivo": True}
+            self._banco_ok(s, item_id, r)
+            registrar_evento("arquivo", banco=banco, formato=r["formato"], ok=True, meses=r["meses"])
+        return s.estado()
+
+    def so_tem_um(self, s: Sessao) -> bool:
+        """A pessoa respondeu que só usa o banco que já conectou. Vale só com 1 banco ok e nenhum baixando."""
+        with self.trava:
+            if len(s.bancos_ok()) != 1 or any(i["estado"] == "processando" for i in s.itens.values()):
+                return False
+            s.segundo_banco = "so_tem_um"
+        if self.publico:
+            alterar_convite(s.convite, segundo_banco="so_tem_um", respondeu_segundo=agora())
+        return True
 
     def webhook(self, item_id: str, evento: str = "", erro: str = "") -> None:
         falhou = False
@@ -528,7 +588,8 @@ class Handler(SimpleHTTPRequestHandler):
         url = urlparse(self.path)
         srv = self.servidor
         if url.path == "/api/config":
-            return self._json(200, {"sandbox": srv.sandbox, "perfis": PERFIS, "publico": bool(srv.publico)})
+            return self._json(200, {"sandbox": srv.sandbox, "perfis": PERFIS, "publico": bool(srv.publico),
+                                    "bancos_arquivo": BANCOS_ARQUIVO})
         if url.path == "/api/estado":
             s = srv.sessao((parse_qs(url.query).get("c") or [""])[0])
             return self._json(200, s.estado() if s else {"valido": False})
@@ -547,6 +608,8 @@ class Handler(SimpleHTTPRequestHandler):
         return super().do_HEAD()
 
     def do_POST(self):
+        if self.path == "/api/extrato":
+            return self._extrato()
         corpo, srv = self._corpo(), self.servidor
         if self.path == "/api/webhook":  # a Pluggy avisa: responde logo e confere em segundo plano
             item = str(corpo.get("itemId") or "")
@@ -569,7 +632,7 @@ class Handler(SimpleHTTPRequestHandler):
         if not s:
             return self._json(403, {"erro": "Este link não vale mais. Peça um novo a quem te convidou."})
 
-        if self.path == "/api/token":
+        if self.path in ("/api/token", "/api/consentimento"):
             # quem volta do app do banco já consentiu nesta sessão: vale o que foi marcado antes
             if consentimento_ok(corpo):
                 with srv.trava:
@@ -579,6 +642,8 @@ class Handler(SimpleHTTPRequestHandler):
                         guardar_opcoes(s.convite, s.opcoes)
             elif s.opcoes is None:
                 return self._json(400, {"erro": "Falta o consentimento ou o perfil de renda."})
+            if self.path == "/api/consentimento":  # antes de enviar um extrato em arquivo
+                return self._json(200, s.estado())
             extra = {}
             if srv.publico:
                 # o convite vai no caminho, não depois do "?": a volta do banco pode mexer nos parâmetros
@@ -597,6 +662,11 @@ class Handler(SimpleHTTPRequestHandler):
                 print(f"  exclusão pela pessoa: {r['falhas']} conexão(ões) na Pluggy falharam; tente pelo painel")
             return self._json(200, {"ok": True, "conexoes": r["conexoes"]})
 
+        if self.path == "/api/segundo_banco":  # "Não, só uso este"
+            if corpo.get("resposta") != "so_tem_um" or not srv.so_tem_um(s):
+                return self._json(400, {"erro": "Conecte um banco antes de terminar."})
+            return self._json(200, s.estado())
+
         if self.path == "/api/item":
             item = str(corpo.get("item_id") or "")
             if not RE_ITEM.match(item):
@@ -606,6 +676,29 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json(200, s.estado())
 
         return self._json(404, {"erro": "não encontrado"})
+
+
+def _extrato_handler(self) -> None:
+    """POST /api/extrato: o corpo é o arquivo; convite e banco vêm nos cabeçalhos."""
+    from urllib.parse import unquote
+    n = int(self.headers.get("Content-Length") or 0)
+    if n > arquivo.TAMANHO_MAXIMO:
+        self.close_connection = True  # não lê 10 MB à toa
+        return self._json(413, {"erro": "O arquivo passa de 10 MB. Envie só o extrato da conta."})
+    conteudo = self.rfile.read(n) if n else b""
+    srv = self.servidor
+    s = srv.sessao(self.headers.get("X-Convite"))
+    if not s:
+        return self._json(403, {"erro": "Este link não vale mais. Peça um novo a quem te convidou."})
+    banco = " ".join(unquote(self.headers.get("X-Banco") or "").split())[:40]
+    if not banco:
+        return self._json(400, {"erro": "Escolha de qual banco é o extrato."})
+    r = srv.enviar_arquivo(s, conteudo, banco)
+    del conteudo
+    return self._json(400 if "erro" in r else 200, r)
+
+
+Handler._extrato = _extrato_handler
 
 
 class AcessoCloudflare:

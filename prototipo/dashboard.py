@@ -6,6 +6,8 @@ Funções puras: recebem o conteúdo de convites.json, os eventos já lidos e a 
 
 import json
 import os
+import re
+import unicodedata
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -44,16 +46,45 @@ def codigo_curto(convite: str) -> str:
     return convite[:6]
 
 
+# O mesmo banco chega com nomes diferentes: "Itaú" escolhido no arquivo, "Itaú Unibanco" na Pluggy.
+APELIDOS = [("nubank", "nu pagamentos"), ("itau",), ("bradesco",), ("banco do brasil", "bb "), ("caixa",),
+            ("santander",), ("inter",), ("c6",), ("picpay",), ("mercado pago",), ("pagbank", "pagseguro"),
+            ("neon",), ("btg",), ("sicoob",), ("sicredi",)]
+
+
+def banco_canonico(nome: str) -> str:
+    t = " ".join(re.sub(r"[^a-z0-9 ]", " ", unicodedata.normalize("NFKD", nome or "")
+                        .encode("ascii", "ignore").decode().lower()).split()) + " "
+    for apelidos in APELIDOS:
+        if any(a in t for a in apelidos):
+            return apelidos[0]
+    return t.strip()
+
+
 def bancos_ok(dados: dict) -> set[str]:
-    """Bancos diferentes já baixados. Dois itens do mesmo banco contam uma vez; sem nome, vale o item."""
+    """Bancos diferentes já baixados (pela Pluggy ou por arquivo). O mesmo banco conta uma vez,
+    com qualquer grafia; sem nome, vale o item."""
     nomes = dados.get("nomes") or {}
-    return {(nomes.get(i) if nomes.get(i) and nomes.get(i) != NOME_GENERICO else i)
+    return {(banco_canonico(nomes[i]) if nomes.get(i) and nomes.get(i) != NOME_GENERICO else i)
             for i in (dados.get("itens_ok") or [])}
 
 
 def qualificado(dados: dict) -> bool:
     """Qualificado: 2 ou mais bancos diferentes com estado ok, e os dados ainda existem."""
     return not dados.get("excluido") and len(bancos_ok(dados)) >= 2
+
+
+def segundo_banco(dados: dict) -> str | None:
+    """Resposta a "Você usa outro banco?": "conectou", "so_tem_um" ou None (não respondeu).
+    Com 2 bancos ok vale "conectou", mesmo que antes tenha respondido que só tinha um."""
+    if len(bancos_ok(dados)) >= 2:
+        return "conectou"
+    return "so_tem_um" if dados.get("segundo_banco") == "so_tem_um" else None
+
+
+def concluido(dados: dict) -> bool:
+    """Participante válido: 1 ou mais bancos ok, com os dados ainda guardados."""
+    return not dados.get("excluido") and len(bancos_ok(dados)) >= 1
 
 
 def etapa(dados: dict) -> str | None:
@@ -138,11 +169,14 @@ def ativo(dados: dict, agora: datetime) -> bool:
 
 
 def parados(convites: dict, agora: datetime, conectando: set[str] = frozenset()) -> list[dict]:
-    """Convites válidos que ainda não qualificaram, do parado há mais tempo para o mais recente.
+    """Convites válidos que ainda não qualificaram nem responderam que só usam um banco.
+    Mais de 24 h primeiro; dentro disso, quem está a um passo; depois, do parado há mais tempo.
     `conectando`: convites com banco sendo baixado agora (não estão parados)."""
     lista = []
     for c, d in convites.items():
         if not ativo(d, agora) or qualificado(d) or c in conectando:
+            continue
+        if concluido(d) and segundo_banco(d) == "so_tem_um":  # terminou: só usa um banco
             continue
         mov = ultimo_movimento(d) or agora
         parado = agora - mov
@@ -168,7 +202,13 @@ def meta(convites: dict, agora: datetime, alvo: int, data_fim: date) -> dict:
     recentes = sum(1 for m in momentos if m and agora - JANELA_RITMO <= m <= agora)
     necessario = (faltam / dias) if dias else None
     atual = recentes / JANELA_RITMO.days
+    um_banco = [d for d in convites.values() if concluido(d) and not qualificado(d)]
+    so_um = sum(1 for d in um_banco if segundo_banco(d) == "so_tem_um")
     return {"qualificados": feitos, "meta": alvo, "faltam": faltam, "data": data_fim.isoformat(),
+            "concluidos": sum(1 for d in convites.values() if concluido(d)),
+            "com_arquivo": sum(1 for d in convites.values() if concluido(d) and set(d.get("arquivos") or [])
+                               & set(d.get("itens_ok") or [])),
+            "um_banco_so_tem_um": so_um, "um_banco_tem_outro": len(um_banco) - so_um,
             "dias_restantes": dias, "ritmo_necessario": necessario, "ritmo_atual": atual,
             "abaixo": bool(faltam and (necessario is None or atual < necessario))}
 
@@ -189,9 +229,22 @@ def conexoes(eventos: list[dict]) -> dict:
             b["erro"] += 1
             erros[ev.get("erro") or "DESCONHECIDO"] += 1
     bancos = [dict(banco=k, **v) for k, v in sorted(por_banco.items(), key=lambda x: (-(x[1]["ok"] + x[1]["erro"]), x[0]))]
-    desde = min((ev["t"] for ev in eventos if ev.get("tipo") == "coleta" and ev.get("t")), default=None)
+    desde = min((ev["t"] for ev in eventos if ev.get("tipo") in ("coleta", "arquivo") and ev.get("t")), default=None)
+    por_formato = defaultdict(lambda: {"ok": 0, "erro": 0})
+    erros_arquivo = Counter()
+    for ev in eventos:
+        if ev.get("tipo") != "arquivo":
+            continue
+        f = por_formato[ev.get("formato") or "?"]
+        if ev.get("ok"):
+            f["ok"] += 1
+        else:
+            f["erro"] += 1
+            erros_arquivo[ev.get("erro") or "DESCONHECIDO"] += 1
     return {"bancos": bancos, "erros": [{"codigo": c, "n": n} for c, n in erros.most_common(8)],
-            "tempo_medio_s": (sum(tempos) / len(tempos)) if tempos else None, "desde": desde}
+            "tempo_medio_s": (sum(tempos) / len(tempos)) if tempos else None, "desde": desde,
+            "arquivos": [dict(formato=k, **v) for k, v in sorted(por_formato.items())],
+            "erros_arquivo": [{"codigo": c, "n": n} for c, n in erros_arquivo.most_common(6)]}
 
 
 def saude(eventos: list[dict], convites: dict, agora: datetime, trial_fim: date, tunel: dict | None) -> dict:

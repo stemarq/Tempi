@@ -66,6 +66,7 @@
 
   // ---------- bancos ----------
   const ROTULO = { processando: "baixando e protegendo…", ok: "conectado e protegido", erro: "não deu certo, conecte de novo" };
+  const ROTULO_ARQUIVO = { processando: "lendo e protegendo…", ok: "extrato enviado e protegido" };
   function erro(msg) { const e = $("#erro"); e.textContent = msg || ""; e.hidden = !msg; }
 
   function aplicar(s) {
@@ -79,7 +80,7 @@
       nome.textContent = b.nome;
       const det = document.createElement("span");
       det.className = "nota";
-      det.textContent = ROTULO[b.estado] || "";
+      det.textContent = (b.arquivo ? ROTULO_ARQUIVO[b.estado] : ROTULO[b.estado]) || "";
       li.append(nome, det);
       if (b.estado === "erro" && b.motivo) {  // o porquê, em linguagem simples
         const m = document.createElement("p");
@@ -90,27 +91,20 @@
       ul.append(li);
     });
     const processando = (s.bancos || []).some((b) => b.estado === "processando");
-    const algumOk = (s.bancos || []).some((b) => b.estado === "ok");
+    const ok = (s.bancos || []).filter((b) => b.estado === "ok").length;
     $("#processando").hidden = !processando;
-    $("#terminei").disabled = processando || !algumOk;
+    // sem banco ok: só o botão de conectar. Com banco ok: a pergunta, com duas respostas do mesmo peso.
+    $("#acoes-conectar").hidden = ok > 0;
     $("#conectar").textContent = (s.bancos || []).length ? "Conectar outro banco" : "Conectar um banco";
+    $("#outro").hidden = !ok || processando;
+    $("#anexo").hidden = processando;
+    $("#outro-titulo").textContent = ok >= 2 ? "Você usa mais algum banco?" : "Você usa outro banco?";
+    $("#outro-nao").textContent = ok >= 2 ? "Não, terminei" : "Não, só uso este";
+    const vimos = $("#outro-vimos");
+    vimos.textContent = s.faltam && s.faltam.length ? `Vimos transferências vindas de ${s.faltam.join(", ")}.` : "";
+    vimos.hidden = !vimos.textContent;
     // quem já tem banco conectado pode sair e apagar tudo, pelo mesmo link
     $$("[data-sair]").forEach((b) => { if (b.closest('[data-etapa="4"]')) b.hidden = !(s.bancos || []).length; });
-
-    const f = $("#falta");
-    if (s.faltam && s.faltam.length && !processando) {
-      f.innerHTML = "";
-      const t = document.createElement("p");
-      t.innerHTML = "<strong>Vimos transferências suas vindas de outros bancos:</strong> ";
-      t.append(document.createTextNode(s.faltam.join(", ") + "."));
-      const n = document.createElement("p");
-      n.className = "nota";
-      n.textContent = "Se você usa esses bancos no dia a dia, conecte também. Sem eles, a previsão vê só parte do seu dinheiro.";
-      f.append(t, n);
-      f.hidden = false;
-    } else {
-      f.hidden = true;
-    }
     // acompanha enquanto há banco sendo baixado
     if (processando && !estado.vigia) estado.vigia = setInterval(atualizar, 3000);
     if (!processando && estado.vigia) { clearInterval(estado.vigia); estado.vigia = null; }
@@ -168,6 +162,54 @@
     w.init();
   }
   $("#conectar").addEventListener("click", conectar);
+  $("#outro-sim").addEventListener("click", conectar);
+  $("#outro-nao").addEventListener("click", async () => {
+    erro("");
+    const ok = ((estado.sessao && estado.sessao.bancos) || []).filter((b) => b.estado === "ok").length;
+    if (ok < 2) {  // só um banco: guarda a resposta, para a análise saber que a pessoa não tem outro
+      try { aplicar(await post("/api/segundo_banco", { c: estado.c, resposta: "so_tem_um" })); }
+      catch (e) { erro(e.message); return; }
+    }
+    ir(5);
+  });
+
+  // ---------- extrato em arquivo ----------
+  function montarBancosArquivo(bancos) {
+    const sel = $("#anexo-banco");
+    for (const nome of [...bancos, "Outro"]) {
+      const o = document.createElement("option");
+      o.value = nome === "Outro" ? "__outro" : nome; o.textContent = nome;
+      sel.append(o);
+    }
+    sel.addEventListener("change", () => { $("#anexo-outro-l").hidden = sel.value !== "__outro"; });
+  }
+  function erroAnexo(msg) { const e = $("#anexo-erro"); e.textContent = msg || ""; e.hidden = !msg; }
+  $("#anexo-enviar").addEventListener("click", async () => {
+    erroAnexo("");
+    const sel = $("#anexo-banco").value;
+    const banco = sel === "__outro" ? $("#anexo-outro").value.trim() : sel;
+    const arq = $("#anexo-arquivo").files[0];
+    if (!banco) { erroAnexo("Escolha de qual banco é o extrato."); return; }
+    if (!arq) { erroAnexo("Escolha o arquivo do extrato."); return; }
+    if (arq.size > 10 * 1024 * 1024) { erroAnexo("O arquivo passa de 10 MB. Envie só o extrato da conta."); return; }
+    const botao = $("#anexo-enviar");
+    botao.disabled = true; botao.textContent = "Lendo e protegendo…";
+    try {
+      await post("/api/consentimento", consentimento());  // quem não abriu o widget ainda não gravou o consentimento
+      const r = await fetch("/api/extrato", {
+        method: "POST", body: arq,
+        headers: { "Content-Type": "application/octet-stream", "X-Convite": estado.c, "X-Banco": encodeURIComponent(banco) },
+      });
+      const dados = await r.json().catch(() => ({}));
+      if (r.status === 403) { ir(9); return; }
+      if (!r.ok) { erroAnexo(dados.erro || "Não conseguimos ler este arquivo. Tente de novo."); return; }
+      aplicar(dados);
+      $("#anexo").open = false;
+      $("#anexo-arquivo").value = ""; $("#anexo-banco").value = ""; $("#anexo-outro").value = "";
+      $("#anexo-outro-l").hidden = true;
+    } catch (e) { erroAnexo(e.message); }
+    finally { botao.disabled = false; botao.textContent = "Enviar extrato"; }
+  });
 
   // ---------- sair do piloto ----------
   let voltarPara = 5;
@@ -205,6 +247,7 @@
       estado.publico = !!c.publico;
       $("#aviso-sandbox").hidden = !estado.sandbox;
       montarPerfis(c.perfis || {});
+      montarBancosArquivo(c.bancos_arquivo || []);
       // no modo público quem fecha é o participante, no celular dele: não há tela para limpar
       $("#limpar").hidden = estado.publico;
       $("#pode-fechar").hidden = !estado.publico;
@@ -218,7 +261,8 @@
       }
       if (s.consentiu && (s.bancos || []).length) {  // voltou do app do banco, ou abriu o link de novo
         aplicar(s);
-        ir(4, false);
+        const baixando = s.bancos.some((b) => b.estado === "processando");
+        ir(s.segundo_banco === "so_tem_um" && !baixando ? 5 : 4, false);  // já tinha terminado
         return;
       }
       ir(0, false);

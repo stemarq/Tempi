@@ -45,7 +45,7 @@ class PluggyFalsa:
         return {"id": item_id, "clientUserId": self.clientes.get(item_id), "connector": {"name": "Banco Teste"}}
 
 
-def processar_falso(cli, item_id, opcoes, pasta, sandbox, limite_s=600):
+def processar_falso(cli, item_id, opcoes, pasta, sandbox, limite_s=600, codigo=None):
     time.sleep(0.05)
     return {"codigo": "BCDFGHJK", "contas": 1, "meses": 12, "transacoes": 100, "faltam": ["Itaú"]}
 

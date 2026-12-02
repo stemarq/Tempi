@@ -4,7 +4,7 @@ import csv
 from datetime import datetime
 from pathlib import Path
 
-from . import extrato, pluggy
+from . import arquivo, extrato, pluggy
 from .pseudonimizar import Pseudonimizador, carregar_chave
 
 # Perfil de renda declarado pelo participante (só a categoria, nunca valores). Serve para as cotas do piloto.
@@ -50,15 +50,37 @@ def _migrar_consentimentos(log: Path) -> None:
 
 
 def processar(cli: pluggy.Pluggy, item_id: str, opcoes: dict, pasta: Path, sandbox: bool = False,
-              limite_s: int = 600) -> dict:
-    """Espera a coleta, baixa, pseudonimiza e grava. Devolve um resumo para mostrar."""
-    SANDBOX, PASTA = sandbox, pasta
-    cli.esperar_item(item_id, mfa="123456" if SANDBOX else None, limite_s=limite_s)
+              limite_s: int = 600, codigo: str | None = None) -> dict:
+    """Espera a coleta, baixa, pseudonimiza e grava. Devolve um resumo para mostrar.
+    `codigo`: o da pessoa, se ela já tem (todos os bancos dela vão para o mesmo arquivo)."""
+    cli.esperar_item(item_id, mfa="123456" if sandbox else None, limite_s=limite_s)
     bruto = cli.baixar(item_id, meses=12)
     p = Pseudonimizador(carregar_chave())
-    codigo = p.participante(bruto)
+    codigo = codigo or p.participante(bruto)
     dados = p.download(bruto)
     del bruto  # o original não vai para o disco
+    return _guardar(p, dados, codigo, p.letras("conta", item_id, 12), opcoes, pasta, sandbox)
+
+
+def processar_arquivo(conteudo: bytes, banco: str, chave: str, opcoes: dict, pasta: Path, sandbox: bool = False,
+                      codigo: str | None = None) -> dict:
+    """Extrato enviado em arquivo: lê e pseudonimiza na memória e grava como mais um banco da pessoa.
+    `chave`: identifica a pessoa sem ser o convite (ex.: o clientUserId). Levanta arquivo.ErroArquivo."""
+    fmt, txs = arquivo.ler(conteudo)
+    bruto = arquivo.download(txs, banco, chave)
+    del conteudo, txs
+    p = Pseudonimizador(carregar_chave())
+    codigo = codigo or p.letras("participante", "arquivo:" + chave, 8)
+    conta = bruto["contas"][0]["id"]
+    dados = p.download(bruto)
+    del bruto
+    r = _guardar(p, dados, codigo, p.letras("conta", conta, 12), opcoes, pasta, sandbox)
+    return dict(r, formato=fmt, conta=conta)
+
+
+def _guardar(p: Pseudonimizador, dados: dict, codigo: str, conexao: str, opcoes: dict, pasta: Path,
+             sandbox: bool) -> dict:
+    SANDBOX, PASTA = sandbox, pasta
     destino = PASTA / f"{'sandbox' if SANDBOX else 'participante'}_{codigo}.json"
     if destino.exists():
         dados = juntar(pluggy.ler(destino), dados)
@@ -71,7 +93,7 @@ def processar(cli: pluggy.Pluggy, item_id: str, opcoes: dict, pasta: Path, sandb
         w = csv.writer(f)
         if novo:
             w.writerow(CABECALHO_CONSENTIMENTO)
-        w.writerow([codigo, datetime.now().isoformat(timespec="seconds"), p.letras("conta", item_id, 12),
+        w.writerow([codigo, datetime.now().isoformat(timespec="seconds"), conexao,
                     opcoes["ia"], False, SANDBOX,  # quer_analise: opção retirada, coluna mantida pelo formato
                     opcoes.get("termo", "")])
     if opcoes.get("perfil"):

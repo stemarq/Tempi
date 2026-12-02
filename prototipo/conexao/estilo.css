@@ -124,7 +124,22 @@ details p { margin-top: 8px; color: var(--cinza); }
 .btn-apagar { background: var(--coral-texto); }
 .btn-apagar:hover:not(:disabled) { background: #A82F14; }
 .confirma { margin-top: 16px; }
-.falta { margin-top: 16px; padding: 16px 18px; border-radius: 16px; border: 1px solid var(--lavanda-m); border-left: 4px solid var(--ultra); }
+/* depois do primeiro banco: "Você usa outro banco?" (as duas respostas valem o mesmo) */
+.outro { margin-top: 36px; padding: 22px; border-radius: 16px; border: 1px solid var(--lavanda-m); }
+.outro h3 { font-size: 21px; }
+.outro p { margin: 10px 0 0; color: var(--cinza); max-width: 62ch; }
+.escolha { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 22px; }
+@media (max-width: 560px) { .escolha { grid-template-columns: 1fr; } }
+
+/* extrato em arquivo, para quando o banco não conecta */
+.anexo { margin-top: 28px; border: 1px solid var(--lavanda-m); border-radius: 16px; padding: 16px 22px; }
+.anexo:last-of-type { border-bottom: 1px solid var(--lavanda-m); }
+.anexo summary { font-weight: 600; cursor: pointer; color: var(--ultra); }
+.anexo p { color: var(--cinza); margin: 12px 0 0; }
+.campos { display: grid; gap: 14px; margin: 18px 0; }
+.campo { display: grid; gap: 6px; font-size: 15px; font-weight: 600; }
+.campo select, .campo input[type=text] { font: 400 16px var(--f-body); color: var(--tinta); border: 1px solid var(--lavanda-m); border-radius: 12px; padding: 12px 14px; background: var(--branco); }
+.campo input[type=file] { font: 400 15px var(--f-body); }
 
 /* pronto */
 .codigo { font: 700 clamp(36px, 7vw, 56px) var(--f-display); letter-spacing: .12em; color: var(--ultra); margin-top: 28px; font-variant-numeric: tabular-nums; }

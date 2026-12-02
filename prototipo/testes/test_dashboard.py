@@ -72,6 +72,41 @@ class TestQualificado(unittest.TestCase):
         self.assertTrue(dashboard.qualificado(convite("bancos", bancos=["Nubank", "Itaú"], cancelado=iso(AGORA))))
 
 
+class TestSegundoBanco(unittest.TestCase):
+    """Quem só tem um banco é participante válido: conta como concluído, não como qualificado."""
+
+    def test_resposta(self):
+        self.assertIsNone(dashboard.segundo_banco(convite("bancos", bancos=["Nubank"])))
+        self.assertEqual(dashboard.segundo_banco(convite("bancos", bancos=["Nubank"], segundo_banco="so_tem_um")),
+                         "so_tem_um")
+        self.assertEqual(dashboard.segundo_banco(convite("bancos", bancos=["Nubank", "Itaú"])), "conectou")
+        # respondeu "só tenho um" e depois conectou outro: vale o que aconteceu
+        self.assertEqual(dashboard.segundo_banco(convite("bancos", bancos=["Nubank", "Itaú"], segundo_banco="so_tem_um")),
+                         "conectou")
+
+    def test_um_banco_e_concluido_mas_nao_qualificado(self):
+        d = convite("bancos", bancos=["Nubank"], segundo_banco="so_tem_um")
+        self.assertTrue(dashboard.concluido(d))
+        self.assertFalse(dashboard.qualificado(d))
+        self.assertFalse(dashboard.concluido(convite("consentiu")))
+        self.assertFalse(dashboard.concluido(convite("bancos", bancos=["Nubank"], excluido=iso(AGORA))))
+
+    def test_meta_separa_quem_tem_um_banco(self):
+        convites = {
+            "a" * 22: convite("bancos", bancos=["Nubank", "Itaú"]),
+            "b" * 22: convite("bancos", bancos=["Nubank"], segundo_banco="so_tem_um"),
+            "c" * 22: convite("bancos", bancos=["Nubank"], segundo_banco="so_tem_um"),
+            "d" * 22: convite("bancos", bancos=["Inter"]),          # não respondeu
+            "e" * 22: convite("bancos", bancos=["Nubank", "Nubank"]),  # mesmo banco duas vezes: 1 banco
+            "f" * 22: convite("consentiu"),
+            "g" * 22: convite("bancos", bancos=["Nubank"], segundo_banco="so_tem_um", excluido=iso(AGORA)),
+        }
+        m = dashboard.meta(convites, AGORA, 50, date(2026, 12, 15))
+        self.assertEqual((m["qualificados"], m["concluidos"]), (1, 5))
+        self.assertEqual((m["um_banco_so_tem_um"], m["um_banco_tem_outro"]), (2, 2))
+        self.assertEqual(m["concluidos"], m["qualificados"] + m["um_banco_so_tem_um"] + m["um_banco_tem_outro"])
+
+
 class TestFunil(unittest.TestCase):
     def convites(self):
         return {
@@ -152,8 +187,10 @@ class TestParadosConexoesSaude(unittest.TestCase):
             "cancel" + "x" * 16: convite("aberto", cancelado=iso(AGORA)),
             "vencid" + "x" * 16: convite("aberto", expira=iso(AGORA - timedelta(hours=1))),
             "agora0" + "x" * 16: convite("consentiu"),
+            "sotem1" + "x" * 16: convite("bancos", bancos=["Nubank"], segundo_banco="so_tem_um"),
         }
         lista = dashboard.parados(convites, AGORA, conectando={"agora0" + "x" * 16})
+        # "sotem1" respondeu que só tem um banco: terminou, não está parado
         self.assertEqual([p["codigo"] for p in lista], ["passo0", "velho0", "novo00"])
         self.assertTrue(lista[0]["um_passo"])
         self.assertEqual(lista[0]["bancos_faltando"], 1)
@@ -241,6 +278,50 @@ class TestServidorDashboard(tc.TestPainel):
         texto = json.dumps(dash) + conectar.arquivo_eventos().read_text(encoding="utf-8")
         self.assertNotIn(c, texto)
         self.assertNotIn("BCDFGHJK", texto)
+
+    def comecar(self):
+        c = conectar.criar_convites(1)[0]
+        self.post("/api/sessao", {"c": c})
+        self.post("/api/token", dict(CONSENT, c=c))
+        return c
+
+    def test_so_tem_um_banco(self):
+        c = self.comecar()
+        # sem banco ok, não dá para responder
+        self.assertEqual(self.post("/api/segundo_banco", {"c": c, "resposta": "so_tem_um"})[0], 400)
+        self.post("/api/item", {"c": c, "item_id": ITEM, "nome": "Nubank"})
+        self.assertIsNone(self.esperar_ok(c)["segundo_banco"])  # ainda não respondeu
+        self.assertEqual(self.post("/api/segundo_banco", {"c": c, "resposta": "outra"})[0], 400)
+        st, s = self.post("/api/segundo_banco", {"c": c, "resposta": "so_tem_um"})
+        self.assertEqual((st, s["segundo_banco"]), (200, "so_tem_um"))
+        self.assertEqual(conectar.ler_convites()[c]["segundo_banco"], "so_tem_um")
+        # o servidor reiniciou: a resposta volta com o link
+        self.srv.sessoes.clear()
+        self.assertEqual(self.post("/api/sessao", {"c": c})[1]["segundo_banco"], "so_tem_um")
+        dash = self.admin("/api/dashboard")[1]
+        self.assertEqual((dash["meta"]["concluidos"], dash["meta"]["um_banco_so_tem_um"]), (1, 1))
+        self.assertNotIn(c[:6], [p["codigo"] for p in dash["parados"]])
+
+    def test_segundo_banco_conectado(self):
+        c = self.comecar()
+        self.post("/api/item", {"c": c, "item_id": ITEM, "nome": "Nubank"})
+        self.esperar_ok(c)
+        self.post("/api/segundo_banco", {"c": c, "resposta": "so_tem_um"})
+        self.post("/api/item", {"c": c, "item_id": ITEM2, "nome": "Itaú"})  # mudou de ideia
+        self.assertEqual(self.esperar_ok(c)["segundo_banco"], "conectou")
+        self.esperar(lambda: conectar.ler_convites()[c].get("segundo_banco") == "conectou")
+        # com 2 bancos, "só tenho um" não vale mais
+        self.assertEqual(self.post("/api/segundo_banco", {"c": c, "resposta": "so_tem_um"})[0], 400)
+        m = self.admin("/api/dashboard")[1]["meta"]
+        self.assertEqual((m["qualificados"], m["concluidos"], m["um_banco_so_tem_um"]), (1, 1, 0))
+
+    def test_mesmo_banco_de_novo_nao_e_segundo_banco(self):
+        c = self.comecar()
+        self.post("/api/item", {"c": c, "item_id": ITEM, "nome": "Nubank"})
+        self.esperar_ok(c)
+        self.post("/api/item", {"c": c, "item_id": ITEM2, "nome": "Nubank"})
+        self.assertIsNone(self.esperar_ok(c)["segundo_banco"])
+        self.assertEqual(self.post("/api/segundo_banco", {"c": c, "resposta": "so_tem_um"})[0], 200)
 
     def test_webhook_registra_erro(self):
         self.post("/api/webhook", {"event": "item/error", "itemId": ITEM, "error": {"code": "SITE_NOT_AVAILABLE"}})

@@ -91,6 +91,14 @@
   .meta-topo { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
   .meta-topo strong { font: 700 44px/1 var(--f-d); font-variant-numeric: tabular-nums; }
   .meta-topo span { color: var(--cinza); }
+  .meta-duas { display: grid; grid-template-columns: 1.3fr 1fr; gap: 32px; align-items: start; }
+  .meta-duas > div + div { border-left: 1px solid var(--lavanda-m); padding-left: 32px; }
+  .meta-topo.menor strong { font-size: 32px; }
+  .grupos { margin: 12px 0 0; padding: 0; list-style: none; font-size: 14px; }
+  .grupos li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--lavanda-m); }
+  .grupos li span { color: var(--cinza); }
+  .grupos li strong { font-variant-numeric: tabular-nums; }
+  @media (max-width: 760px) { .meta-duas { grid-template-columns: 1fr; } .meta-duas > div + div { border-left: 0; padding-left: 0; } }
   .barra { height: 8px; background: var(--lavanda); border-radius: 999px; overflow: hidden; margin: 14px 0 16px; }
   .barra i { display: block; height: 100%; background: var(--ultra); }
   .alerta { color: var(--coral); font-weight: 600; margin: 12px 0 0; }
@@ -173,8 +181,21 @@
 
   <section aria-labelledby="t-meta">
     <h2 id="t-meta">Meta</h2>
-    <div class="meta-topo"><strong id="d-qualif">0/0</strong><span id="d-qualif-txt">qualificados (2 ou mais bancos ok)</span></div>
-    <div class="barra"><i id="d-barra" style="width:0"></i></div>
+    <div class="meta-duas">
+      <div>
+        <div class="meta-topo"><strong id="d-qualif">0/0</strong><span id="d-qualif-txt">com 2 ou mais bancos ok</span></div>
+        <div class="barra"><i id="d-barra" style="width:0"></i></div>
+      </div>
+      <div>
+        <div class="meta-topo menor"><strong id="d-concluidos">0</strong><span>concluídos (1 ou mais bancos)</span></div>
+        <ul class="grupos" aria-label="Quem tem 1 banco">
+          <li><span>Com 1 banco: só tem um</span><strong id="d-so-um">0</strong></li>
+          <li><span>Com 1 banco: tem outro, não conectou</span><strong id="d-tem-outro">0</strong></li>
+          <li><span>Com algum extrato por arquivo</span><strong id="d-com-arquivo">0</strong></li>
+        </ul>
+        <p class="nota">"Tem outro, não conectou" inclui quem ainda não respondeu à pergunta.</p>
+      </div>
+    </div>
     <div class="resumo">
       <div><strong id="d-dias">–</strong><span id="d-dias-txt">dias restantes</span></div>
       <div><strong id="d-faltam">–</strong><span>faltam</span></div>
@@ -199,7 +220,7 @@
     <h2 id="t-parados">Parados</h2>
     <table><thead><tr><th>Convite</th><th>Etapa</th><th class="num">Parado há</th><th class="num">Bancos faltando</th></tr></thead>
       <tbody id="d-parados"></tbody></table>
-    <p class="nota">Convites válidos que ainda não qualificaram. Mais de 24 h em vermelho e primeiro. "A um passo": já tem 1 banco ok e a coleta achou transferências de bancos ainda não conectados.</p>
+    <p class="nota">Convites válidos que ainda não têm 2 bancos, sem quem respondeu que só usa um. Mais de 24 h em vermelho e primeiro. "A um passo": já tem 1 banco ok e a coleta achou transferências de bancos ainda não conectados.</p>
   </section>
 
   <div class="duas">
@@ -210,6 +231,10 @@
       <h3>Erros mais frequentes</h3>
       <table><tbody id="d-erros"></tbody></table>
       <p class="nota" id="d-tempo"></p>
+      <h3>Extratos por arquivo</h3>
+      <table><thead><tr><th>Formato</th><th class="num">Ok</th><th class="num">Erro</th></tr></thead>
+        <tbody id="d-arquivos"></tbody></table>
+      <table><tbody id="d-erros-arquivo"></tbody></table>
     </section>
 
     <section aria-labelledby="t-saude">
@@ -405,7 +430,11 @@
     const m = d.meta;
     $("#d-atualizado").textContent = "Atualizado às " + new Date(d.agora).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
     $("#d-qualif").textContent = `${m.qualificados}/${m.meta}`;
-    $("#d-qualif-txt").textContent = `qualificados (2 ou mais bancos ok) até ${new Date(m.data + "T12:00").toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })}`;
+    $("#d-concluidos").textContent = m.concluidos;
+    $("#d-so-um").textContent = m.um_banco_so_tem_um;
+    $("#d-tem-outro").textContent = m.um_banco_tem_outro;
+    $("#d-com-arquivo").textContent = m.com_arquivo;
+    $("#d-qualif-txt").textContent = `com 2 ou mais bancos ok, meta até ${new Date(m.data + "T12:00").toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })}`;
     $("#d-barra").style.width = Math.min(100, 100 * m.qualificados / m.meta) + "%";
     $("#d-dias").textContent = m.dias_restantes;
     $("#d-dias-txt").textContent = m.dias_restantes === 1 ? "dia restante (hoje)" : "dias restantes, contando hoje";
@@ -454,6 +483,12 @@
     $("#d-tempo").textContent = (c.tempo_medio_s == null ? "Tempo médio de coleta: sem coletas ok ainda." :
       `Tempo médio de coleta: ${c.tempo_medio_s < 90 ? Math.round(c.tempo_medio_s) + " s" : n1(c.tempo_medio_s / 60) + " min"}, inclui a espera pela autorização no app do banco.`) +
       (c.desde ? ` Contagem desde ${hora(c.desde)}.` : "");
+
+    const ta = $("#d-arquivos"); ta.innerHTML = "";
+    if (!c.arquivos.length) vazio(ta, 3, "Nenhum extrato enviado ainda.");
+    for (const a of c.arquivos) linha(ta, [a.formato, { t: a.ok, c: "num" }, { t: a.erro, c: "num" + (a.erro ? " longo" : "") }]);
+    const tea = $("#d-erros-arquivo"); tea.innerHTML = "";
+    for (const e of c.erros_arquivo) linha(tea, [el("code", null, e.codigo), { t: e.n, c: "num" }]);
 
     const s = d.saude, ts = $("#d-saude"); ts.innerHTML = "";
     linha(ts, ["Último webhook", { t: hora(s.ultimo_webhook), c: "num" }]);

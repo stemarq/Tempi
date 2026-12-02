@@ -95,7 +95,7 @@
 
     <div class="bloco">
       <h3>Como os dados chegam até nós</h3>
-      <p>Pelo <strong>Open Finance</strong>, o sistema do Banco Central para compartilhar dados bancários com a sua autorização. Você escolhe o banco, autoriza no app dele, e a <strong>Pluggy</strong>, empresa que faz essa conexão, entrega os dados à Tempi.</p>
+      <p>Pelo <strong>Open Finance</strong>, o sistema do Banco Central para compartilhar dados bancários com a sua autorização. Você escolhe o banco, autoriza no app dele, e a <strong>Pluggy</strong>, empresa que faz essa conexão, entrega os dados à Tempi. Se algum banco não conectar, dá para enviar o extrato em arquivo, com a mesma proteção.</p>
     </div>
 
     <div class="bloco">
@@ -160,7 +160,7 @@
     <h2>Seu consentimento</h2>
     <p class="lead">As duas primeiras são necessárias para participar. A última é opcional.</p>
     <div class="opcoes">
-      <label class="check"><input type="checkbox" id="c-termo"><span><strong>Li e aceito o <a href="/termo.html" target="_blank" rel="noopener">termo de consentimento do piloto</a></strong> (versão 2, abre em outra aba), inclusive o compromisso de não divulgar as telas deste protótipo confidencial. Tenho 18 anos ou mais.</span></label>
+      <label class="check"><input type="checkbox" id="c-termo"><span><strong>Li e aceito o <a href="/termo.html" target="_blank" rel="noopener">termo de consentimento do piloto</a></strong> (versão 3, abre em outra aba), inclusive o compromisso de não divulgar as telas deste protótipo confidencial. Tenho 18 anos ou mais.</span></label>
       <label class="check"><input type="checkbox" id="c-uso"><span><strong>Autorizo o uso dos meus extratos, cartão, saldos e empréstimos para treinar e testar a IA da Tempi</strong>, como descrito na página anterior.</span></label>
       <label class="check opcional"><input type="checkbox" id="c-ia"><span>Autorizo usar assistentes de IA para ajudar na análise, sempre com os dados já protegidos por códigos ou somados com os de outras pessoas. <em>Opcional.</em></span></label>
     </div>
@@ -196,12 +196,38 @@
       <div><strong>Baixando e protegendo seus dados…</strong><br><span class="nota">Pode levar alguns minutos. Não feche esta página.</span></div>
     </div>
     <p class="erro" id="erro" role="alert" hidden></p>
-    <div class="falta" id="falta" hidden></div>
 
-    <div class="acoes">
-      <button class="btn btn-sec" id="conectar">Conectar um banco</button>
-      <button class="btn" id="terminei" data-ir="5" disabled>Terminei</button>
+    <div class="acoes" id="acoes-conectar">
+      <button class="btn" id="conectar">Conectar um banco</button>
     </div>
+
+    <div class="outro" id="outro" hidden>
+      <h3 id="outro-titulo">Você usa outro banco?</h3>
+      <p>Se você recebe ou paga contas por outro banco, conectar ele também deixa a previsão mais completa.</p>
+      <p id="outro-vimos" hidden></p>
+      <div class="escolha">
+        <button class="btn btn-sec" type="button" id="outro-sim">Sim, conectar outro banco</button>
+        <button class="btn btn-sec" type="button" id="outro-nao">Não, só uso este</button>
+      </div>
+    </div>
+
+    <details class="anexo" id="anexo">
+      <summary>Não conseguiu conectar um banco? Envie o extrato em arquivo</summary>
+      <p>No app ou no site do banco, baixe o extrato da conta dos <strong>últimos 12 meses</strong> em OFX, CSV ou PDF e envie aqui. Antes de gravar, trocamos nomes, CPF e descrições por códigos, como na conexão. O arquivo original não fica guardado.</p>
+      <div class="campos">
+        <label class="campo">De qual banco é este extrato?
+          <select id="anexo-banco"><option value="">Escolha o banco</option></select>
+        </label>
+        <label class="campo" id="anexo-outro-l" hidden>Nome do banco
+          <input type="text" id="anexo-outro" maxlength="40" autocomplete="off">
+        </label>
+        <label class="campo">Arquivo do extrato
+          <input type="file" id="anexo-arquivo" accept=".ofx,.csv,.pdf,.txt,application/pdf,text/csv">
+        </label>
+      </div>
+      <p class="erro" id="anexo-erro" role="alert" hidden></p>
+      <button class="btn btn-sec" type="button" id="anexo-enviar">Enviar extrato</button>
+    </details>
     <button class="sair" type="button" data-sair hidden>Sair do piloto e apagar meus dados</button>
   </section>
 
