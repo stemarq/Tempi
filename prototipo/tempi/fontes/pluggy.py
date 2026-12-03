@@ -86,6 +86,12 @@ class Pluggy:
             params["name"] = nome
         return self._req("GET", "/connectors", params=params).get("results", [])
 
+    def conectores_open_finance(self) -> list[int]:
+        """Bancos de pessoa física pelo Open Finance: a autorização é no app do banco, sem senha.
+        Os outros conectores da Pluggy pedem usuário e senha do banco e ficam de fora do piloto."""
+        params = {"countries": "BR", "types": "PERSONAL_BANK", "isOpenFinance": "true"}
+        return sorted(c["id"] for c in self._paginas("/connectors", params) if c.get("isOpenFinance") is True)
+
     def connect_token(self, client_user_id: str | None = None, oauth_redirect: str | None = None,
                       webhook: str | None = None) -> str:
         """Token de 30 minutos para abrir o widget da Pluggy no navegador (o secret fica aqui).

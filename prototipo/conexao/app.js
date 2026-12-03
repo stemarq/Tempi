@@ -127,19 +127,24 @@
   async function conectar() {
     erro("");
     if (typeof PluggyConnect === "undefined") { erro("O componente da Pluggy não carregou. Confira a internet e recarregue a página."); return; }
-    let token;
-    try { token = (await post("/api/token", consentimento())).token; } catch (e) { erro(e.message); return; }
+    let token, conectores;
+    try { ({ token, conectores } = await post("/api/token", consentimento())); } catch (e) { erro(e.message); return; }
     const nomeDe = (item) => (item && item.connector && item.connector.name) || null;
+    const avisados = new Set();  // o widget repete eventos do mesmo banco; o servidor só precisa do primeiro
     const w = new PluggyConnect({
       connectToken: token,
       includeSandbox: estado.sandbox,
       connectorTypes: ["PERSONAL_BANK"],
+      // só bancos pelo Open Finance: a autorização é no app do banco e ninguém digita a senha do banco
+      ...(Array.isArray(conectores) && conectores.length ? { connectorIds: conectores } : {}),
       products: ["ACCOUNTS", "TRANSACTIONS", "CREDIT_CARDS"],
       language: "pt",
       // a conexão é registrada assim que existe, antes de a pessoa ir para o app do banco
       onEvent: (ev) => {
         const item = ev && (ev.item || (ev.data && ev.data.item));
-        if (item && item.id) avisarItem(item, nomeDe(item));
+        if (!item || !item.id || avisados.has(item.id)) return;
+        avisados.add(item.id);
+        avisarItem(item, nomeDe(item));
       },
       onSuccess: (data) => {
         const item = (data && data.item) || data || {};

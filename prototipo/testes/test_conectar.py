@@ -32,6 +32,7 @@ CONSENT = {"termo": True, "uso": True, "ia": False, "perfil": "aplicativo"}
 class PluggyFalsa:
     def __init__(self):
         self.tokens, self.clientes, self.apagados = [], {}, []
+        self.versoes, self.of_falha = {}, False
 
     def connect_token(self, cliente, oauth_redirect=None, webhook=None):
         self.tokens.append({"cliente": cliente, "oauth_redirect": oauth_redirect, "webhook": webhook})
@@ -41,8 +42,14 @@ class PluggyFalsa:
         self.apagados.append(item_id)
         return True
 
+    def conectores_open_finance(self):
+        if self.of_falha:
+            raise RuntimeError("Pluggy fora do ar")
+        return [601, 612, 823]
+
     def item(self, item_id):
-        return {"id": item_id, "clientUserId": self.clientes.get(item_id), "connector": {"name": "Banco Teste"}}
+        return {"id": item_id, "clientUserId": self.clientes.get(item_id), "connector": {"name": "Banco Teste"},
+                "updatedAt": self.versoes.get(item_id, "2026-12-03T14:58:24Z"), "status": "OUTDATED"}
 
 
 def processar_falso(cli, item_id, opcoes, pasta, sandbox, limite_s=600, codigo=None):
@@ -215,6 +222,7 @@ class TestPublico(Base):
         self.assertEqual(self.esperar_ok(c)["bancos"][0]["estado"], "erro")
         self.post("/api/webhook", {"event": "item/updated", "itemId": ITEM})  # a Pluggy avisa de novo
         self.api.clientes[ITEM] = conectar.id_cliente(c)
+        self.api.versoes[ITEM] = "2026-12-03T15:10:00Z"  # a pessoa terminou no banco: o item mudou
         self.post("/api/webhook", {"event": "item/updated", "itemId": ITEM})
         for _ in range(100):
             if self.estado(c)["bancos"][0]["estado"] == "ok":
@@ -279,6 +287,52 @@ class TestPublico(Base):
             time.sleep(0.02)
         self.assertIn(esquecida, self.api.apagados)
         self.assertIn("aviso-pluggy", (conectar.PASTA / "exclusoes.csv").read_text())
+
+    def test_aviso_repetido_nao_tenta_de_novo_sem_mudanca(self):
+        c = conectar.criar_convites(1)[0]
+        self.post("/api/sessao", {"c": c})
+        self.post("/api/token", dict(CONSENT, c=c))
+        chamadas = []
+        def processar_falha(*a, **k):
+            chamadas.append(1)
+            if len(chamadas) == 1:
+                raise conectar.pluggy.ErroColeta("OUTDATED", "USER_INPUT_TIMEOUT")
+            return processar_falso(*a, **k)
+        conectar.processar = processar_falha
+        self.post("/api/item", {"c": c, "item_id": ITEM, "nome": "Inter"})
+        self.assertEqual(self.esperar_ok(c)["bancos"][0]["estado"], "erro")
+        for _ in range(5):  # o widget repete eventos do mesmo banco
+            self.post("/api/item", {"c": c, "item_id": ITEM, "nome": "Inter"})
+        time.sleep(0.2)
+        self.assertEqual(len(chamadas), 1)
+        self.assertEqual(self.estado(c)["bancos"][0]["estado"], "erro")
+        self.api.versoes[ITEM] = "2026-12-03T15:20:00Z"  # agora a Pluggy mudou o item
+        self.post("/api/item", {"c": c, "item_id": ITEM, "nome": "Inter"})
+        for _ in range(100):
+            if self.estado(c)["bancos"][0]["estado"] == "ok":
+                break
+            time.sleep(0.02)
+        self.assertEqual(self.estado(c)["bancos"][0]["estado"], "ok")
+        self.assertEqual(len(chamadas), 2)
+
+    def test_token_so_com_bancos_open_finance(self):
+        self.srv.sandbox = False
+        c = conectar.criar_convites(1)[0]
+        self.post("/api/sessao", {"c": c})
+        st, r = self.post("/api/token", dict(CONSENT, c=c))
+        self.assertEqual(st, 200)
+        self.assertEqual(r["conectores"], [601, 612, 823])
+        self.api.of_falha = True  # guardada por 6 h: a Pluggy fora do ar não muda a lista já lida
+        self.assertEqual(self.post("/api/token", dict(CONSENT, c=c))[1]["conectores"], [601, 612, 823])
+        self.srv._conectores = None  # sem lista, não abre o widget com todos os bancos
+        st, r = self.post("/api/token", dict(CONSENT, c=c))
+        self.assertEqual(st, 502)
+        self.assertNotIn("token", r)
+
+    def test_sandbox_sem_filtro_de_bancos(self):
+        c = conectar.criar_convites(1)[0]
+        self.post("/api/sessao", {"c": c})
+        self.assertIsNone(self.post("/api/token", dict(CONSENT, c=c))[1]["conectores"])
 
     def test_convite_vencido(self):
         c = conectar.criar_convites(1)[0]

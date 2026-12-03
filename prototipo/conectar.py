@@ -134,6 +134,22 @@ class Servidor:
         self.trava = threading.RLock()
         self.trava_coleta = threading.Lock()  # uma coleta por vez: o arquivo da pessoa é juntado em disco
         self.sessoes: dict[str, Sessao] = {}
+        self._conectores: tuple[float, list[int]] | None = None
+
+    def conectores(self) -> list[int] | None:
+        """Bancos que a página oferece: só Open Finance (None no sandbox, que usa o Pluggy Bank).
+        Guarda a lista por 6 h. Se a Pluggy não responder, a exceção sobe: sem lista, não abre o widget."""
+        if self.sandbox:
+            return None
+        with self.trava:
+            if self._conectores and time.monotonic() - self._conectores[0] < 6 * 3600:
+                return self._conectores[1]
+        ids = self.api().conectores_open_finance()
+        if not ids:
+            raise RuntimeError("A Pluggy não devolveu nenhum banco de Open Finance")
+        with self.trava:
+            self._conectores = (time.monotonic(), ids)
+        return ids
 
     def api(self) -> pluggy.Pluggy:
         with self.trava:
@@ -247,11 +263,12 @@ class Servidor:
             if item_id in s.itens:
                 if nome and not s.itens[item_id]["nome"]:
                     s.itens[item_id]["nome"] = nome
-                if s.itens[item_id]["estado"] != "erro":
+                if s.itens[item_id]["estado"] != "erro" or s.itens[item_id].get("conferindo"):
                     return
-                # deu erro antes e chegou um aviso novo (a pessoa terminou no banco, ou a Pluggy atualizou): tenta de novo
-                s.itens[item_id]["estado"] = "processando"
-                threading.Thread(target=self._coletar, args=(s, item_id), daemon=True).start()
+                # deu erro antes e chegou um aviso novo: tenta de novo se a Pluggy mudou o item desde a falha
+                # (a pessoa terminou no banco). A página repete avisos a cada evento do widget; esses não contam.
+                s.itens[item_id]["conferindo"] = True
+                threading.Thread(target=self._tentar_de_novo, args=(s, item_id), daemon=True).start()
                 return
             if s.opcoes is None:
                 return
@@ -261,6 +278,24 @@ class Servidor:
                 antes = (ler_convites().get(s.convite) or {}).get("itens") or []
                 alterar_convite(s.convite, itens=antes + [i for i in s.itens if i not in antes])
         threading.Thread(target=self._coletar, args=(s, item_id), daemon=True).start()
+
+    def _versao_item(self, item_id: str) -> str | None:
+        try:
+            it = self.api().item(item_id)
+            return f'{it.get("updatedAt")}|{it.get("status")}|{it.get("executionStatus")}'
+        except Exception:
+            return None  # sem resposta da Pluggy: na dúvida, tenta de novo
+
+    def _tentar_de_novo(self, s: Sessao, item_id: str) -> None:
+        versao = self._versao_item(item_id)
+        with self.trava:
+            s.itens[item_id]["conferindo"] = False
+            if s.itens[item_id]["estado"] != "erro":
+                return
+            if versao is not None and versao == s.itens[item_id].get("versao_falha"):
+                return  # nada mudou na Pluggy: o mesmo erro de antes
+            s.itens[item_id]["estado"] = "processando"
+        self._coletar(s, item_id)
 
     def _coletar(self, s: Sessao, item_id: str) -> None:
         inicio = None
@@ -281,9 +316,11 @@ class Servidor:
             if inicio is not None:
                 registrar_evento("coleta", banco=s.itens[item_id]["nome"] or "Banco", ok=False, erro=codigo_erro(e),
                                  duracao_s=round(time.monotonic() - inicio, 1))
+            versao = self._versao_item(item_id)
             with self.trava:
                 s.itens[item_id]["estado"] = "erro"
                 s.itens[item_id]["motivo"] = motivo(e)
+                s.itens[item_id]["versao_falha"] = versao
 
     def _banco_ok(self, s: Sessao, item_id: str, r: dict) -> None:
         """Um banco da pessoa foi gravado (pela Pluggy ou por arquivo). Chamado com trava_coleta."""
@@ -649,7 +686,8 @@ class Handler(SimpleHTTPRequestHandler):
                 # o convite vai no caminho, não depois do "?": a volta do banco pode mexer nos parâmetros
                 extra = {"oauth_redirect": f"{srv.publico}/c/{s.convite}", "webhook": f"{srv.publico}/api/webhook"}
             try:
-                return self._json(200, {"token": srv.api().connect_token(id_cliente(s.convite), **extra)})
+                return self._json(200, {"token": srv.api().connect_token(id_cliente(s.convite), **extra),
+                                        "conectores": srv.conectores()})
             except Exception:
                 traceback.print_exc()
                 return self._json(502, {"erro": "Não conseguimos falar com a Pluggy. Tente de novo em instantes."})
