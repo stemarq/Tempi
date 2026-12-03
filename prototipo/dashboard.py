@@ -34,7 +34,11 @@ def config() -> dict:
         meta = int(os.environ.get("TEMPI_META_QUALIFICADOS", "").strip() or 50)
     except ValueError:
         meta = 50
-    return {"meta": max(1, meta),
+    try:  # quantos bancos diferentes contam para a meta: 1 (padrão) ou 2
+        minimo = int(os.environ.get("TEMPI_META_MIN_BANCOS", "").strip() or 1)
+    except ValueError:
+        minimo = 1
+    return {"meta": max(1, meta), "min_bancos": max(1, minimo),
             "meta_data": _data_env("TEMPI_META_DATA", "2026-12-15"),
             "trial_fim": _data_env("TEMPI_PLUGGY_TRIAL_FIM", "2026-12-15")}
 
@@ -72,6 +76,12 @@ def bancos_ok(dados: dict) -> set[str]:
 def qualificado(dados: dict) -> bool:
     """Qualificado: 2 ou mais bancos diferentes com estado ok, e os dados ainda existem."""
     return not dados.get("excluido") and len(bancos_ok(dados)) >= 2
+
+
+def na_meta(dados: dict, minimo: int = 2) -> bool:
+    """Conta para a meta: `minimo` ou mais bancos diferentes ok, e os dados ainda existem.
+    Com minimo 2 é o mesmo que qualificado; com 1, uma conta só já vale (melhor que nada)."""
+    return not dados.get("excluido") and len(bancos_ok(dados)) >= minimo
 
 
 def segundo_banco(dados: dict) -> str | None:
@@ -116,11 +126,13 @@ def ultimo_movimento(dados: dict) -> datetime | None:
     return max(datas) if datas else None
 
 
-def momento_qualificado(dados: dict) -> datetime | None:
-    """Quando chegou a 2 bancos. Convites de antes deste campo usam o último banco baixado."""
-    if not qualificado(dados):
+def momento_na_meta(dados: dict, minimo: int = 2) -> datetime | None:
+    """Quando entrou na meta: o 1º banco (minimo 1) ou o 2º (minimo 2).
+    Convites de antes desses campos usam o último banco baixado."""
+    if not na_meta(dados, minimo):
         return None
-    return _dt(dados.get("qualificado")) or _dt(dados.get("concluido"))
+    campo = "primeiro_ok" if minimo <= 1 else "qualificado"
+    return _dt(dados.get(campo)) or _dt(dados.get("concluido"))
 
 
 # ---------- blocos ----------
@@ -168,13 +180,13 @@ def ativo(dados: dict, agora: datetime) -> bool:
     return not (dados.get("excluido") or dados.get("cancelado")) and bool(expira and expira > agora)
 
 
-def parados(convites: dict, agora: datetime, conectando: set[str] = frozenset()) -> list[dict]:
-    """Convites válidos que ainda não qualificaram nem responderam que só usam um banco.
+def parados(convites: dict, agora: datetime, conectando: set[str] = frozenset(), minimo: int = 2) -> list[dict]:
+    """Convites válidos que ainda não entraram na meta nem responderam que só usam um banco.
     Mais de 24 h primeiro; dentro disso, quem está a um passo; depois, do parado há mais tempo.
     `conectando`: convites com banco sendo baixado agora (não estão parados)."""
     lista = []
     for c, d in convites.items():
-        if not ativo(d, agora) or qualificado(d) or c in conectando:
+        if not ativo(d, agora) or na_meta(d, minimo) or c in conectando:
             continue
         if concluido(d) and segundo_banco(d) == "so_tem_um":  # terminou: só usa um banco
             continue
@@ -194,8 +206,8 @@ def dias_restantes(fim: date, hoje: date) -> int:
     return max(0, (fim - hoje).days + 1)
 
 
-def meta(convites: dict, agora: datetime, alvo: int, data_fim: date) -> dict:
-    momentos = [momento_qualificado(d) for d in convites.values() if qualificado(d)]
+def meta(convites: dict, agora: datetime, alvo: int, data_fim: date, minimo: int = 2) -> dict:
+    momentos = [momento_na_meta(d, minimo) for d in convites.values() if na_meta(d, minimo)]
     feitos = len(momentos)
     faltam = max(0, alvo - feitos)
     dias = dias_restantes(data_fim, agora.date())
@@ -205,6 +217,7 @@ def meta(convites: dict, agora: datetime, alvo: int, data_fim: date) -> dict:
     um_banco = [d for d in convites.values() if concluido(d) and not qualificado(d)]
     so_um = sum(1 for d in um_banco if segundo_banco(d) == "so_tem_um")
     return {"qualificados": feitos, "meta": alvo, "faltam": faltam, "data": data_fim.isoformat(),
+            "min_bancos": minimo, "dois_ou_mais": sum(1 for d in convites.values() if qualificado(d)),
             "concluidos": sum(1 for d in convites.values() if concluido(d)),
             "com_arquivo": sum(1 for d in convites.values() if concluido(d) and set(d.get("arquivos") or [])
                                & set(d.get("itens_ok") or [])),
@@ -247,13 +260,14 @@ def conexoes(eventos: list[dict]) -> dict:
             "erros_arquivo": [{"codigo": c, "n": n} for c, n in erros_arquivo.most_common(6)]}
 
 
-def saude(eventos: list[dict], convites: dict, agora: datetime, trial_fim: date, tunel: dict | None) -> dict:
+def saude(eventos: list[dict], convites: dict, agora: datetime, trial_fim: date, tunel: dict | None,
+          minimo: int = 2) -> dict:
     webhooks = [ev for ev in eventos if ev.get("tipo") == "webhook" and _dt(ev.get("t"))]
     ultimo = max((ev["t"] for ev in webhooks), default=None)
     erros_24h = sum(1 for ev in webhooks if not ev.get("ok") and agora - _dt(ev["t"]) <= timedelta(hours=24))
     vencendo = sorted(
         (codigo_curto(c) for c, d in convites.items()
-         if ativo(d, agora) and not qualificado(d) and _dt(d.get("expira")) - agora <= timedelta(days=3)))
+         if ativo(d, agora) and not na_meta(d, minimo) and _dt(d.get("expira")) - agora <= timedelta(days=3)))
     return {"ultimo_webhook": ultimo, "webhooks_erro_24h": erros_24h, "tunel": tunel,
             "trial_fim": trial_fim.isoformat(), "trial_dias": dias_restantes(trial_fim, agora.date()),
             "vencem_3_dias": vencendo}
@@ -262,12 +276,12 @@ def saude(eventos: list[dict], convites: dict, agora: datetime, trial_fim: date,
 def montar(convites: dict, eventos: list[dict], agora: datetime, cfg: dict, perfis: dict,
            conectando: set[str] = frozenset(), tunel: dict | None = None) -> dict:
     return {"agora": agora.isoformat(timespec="seconds"),
-            "meta": meta(convites, agora, cfg["meta"], cfg["meta_data"]),
+            "meta": meta(convites, agora, cfg["meta"], cfg["meta_data"], cfg.get("min_bancos", 1)),
             "funil": funil(convites), "funil_perfil": funil_por_perfil(convites, perfis),
             "excluidos": sum(1 for d in convites.values() if d.get("excluido")),
-            "parados": parados(convites, agora, conectando),
+            "parados": parados(convites, agora, conectando, cfg.get("min_bancos", 1)),
             "conexoes": conexoes(eventos),
-            "saude": saude(eventos, convites, agora, cfg["trial_fim"], tunel)}
+            "saude": saude(eventos, convites, agora, cfg["trial_fim"], tunel, cfg.get("min_bancos", 1))}
 
 
 # ---------- registro de eventos (dados_reais/eventos.jsonl) ----------

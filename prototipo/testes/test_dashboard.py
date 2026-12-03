@@ -4,6 +4,7 @@ import json
 import sys
 import time
 import unittest
+import unittest.mock
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -105,6 +106,49 @@ class TestSegundoBanco(unittest.TestCase):
         self.assertEqual((m["qualificados"], m["concluidos"]), (1, 5))
         self.assertEqual((m["um_banco_so_tem_um"], m["um_banco_tem_outro"]), (2, 2))
         self.assertEqual(m["concluidos"], m["qualificados"] + m["um_banco_so_tem_um"] + m["um_banco_tem_outro"])
+
+
+class TestMetaUmBanco(unittest.TestCase):
+    """Com TEMPI_META_MIN_BANCOS=1 (o padrão), uma conta só já conta para a meta."""
+
+    def convites(self):
+        return {
+            "dois00" + "x" * 16: convite("bancos", bancos=["Nubank", "Itaú"], qualificado=iso(AGORA - timedelta(hours=5)),
+                                         primeiro_ok=iso(AGORA - timedelta(days=4))),
+            "um0000" + "x" * 16: convite("bancos", bancos=["Nubank"], primeiro_ok=iso(AGORA - timedelta(hours=2))),
+            "antigo" + "x" * 16: convite("bancos", bancos=["Inter"]),  # sem primeiro_ok: vale o concluido
+            "nada00" + "x" * 16: convite("consentiu"),
+            "apagou" + "x" * 16: convite("bancos", bancos=["Nubank"], excluido=iso(AGORA)),
+        }
+
+    def test_padrao_e_um_banco(self):
+        with unittest.mock.patch.dict("os.environ", {"TEMPI_META_MIN_BANCOS": ""}):
+            self.assertEqual(dashboard.config()["min_bancos"], 1)
+        with unittest.mock.patch.dict("os.environ", {"TEMPI_META_MIN_BANCOS": "2"}):
+            self.assertEqual(dashboard.config()["min_bancos"], 2)
+        with unittest.mock.patch.dict("os.environ", {"TEMPI_META_MIN_BANCOS": "x"}):
+            self.assertEqual(dashboard.config()["min_bancos"], 1)
+
+    def test_meta_conta_quem_tem_um_banco(self):
+        m = dashboard.meta(self.convites(), AGORA, 50, date(2026, 12, 15), minimo=1)
+        self.assertEqual((m["qualificados"], m["faltam"], m["min_bancos"]), (3, 47, 1))
+        self.assertEqual((m["dois_ou_mais"], m["concluidos"]), (1, 3))
+        # ritmo pelo 1º banco: "dois00" entrou há 4 dias e fica fora da janela de 3 dias
+        self.assertAlmostEqual(m["ritmo_atual"], 2 / 3)
+        m2 = dashboard.meta(self.convites(), AGORA, 50, date(2026, 12, 15), minimo=2)
+        self.assertEqual((m2["qualificados"], m2["min_bancos"]), (1, 2))
+
+    def test_quem_tem_um_banco_nao_esta_parado(self):
+        lista = dashboard.parados(self.convites(), AGORA, minimo=1)
+        self.assertEqual([p["codigo"] for p in lista], ["nada00"])
+        self.assertIn("um0000", [p["codigo"] for p in dashboard.parados(self.convites(), AGORA, minimo=2)])
+
+    def test_montar_usa_a_configuracao(self):
+        cfg = dict(dashboard.config(), min_bancos=1, meta=10)
+        d = dashboard.montar(self.convites(), [], AGORA, cfg, {})
+        self.assertEqual((d["meta"]["qualificados"], d["meta"]["min_bancos"]), (3, 1))
+        cfg["min_bancos"] = 2
+        self.assertEqual(dashboard.montar(self.convites(), [], AGORA, cfg, {})["meta"]["qualificados"], 1)
 
 
 class TestFunil(unittest.TestCase):
@@ -258,9 +302,12 @@ class TestServidorDashboard(tc.TestPainel):
         self.esperar_ok(c)
         d = conectar.ler_convites()[c]
         self.assertNotIn("qualificado", d)
+        self.assertIn("primeiro_ok", d)  # 1 banco já conta para a meta
+        primeiro = d["primeiro_ok"]
         self.assertEqual(d["faltam"], ["Itaú"])
         self.post("/api/item", {"c": c, "item_id": ITEM2, "nome": "Itaú"})
         self.esperar(lambda: "qualificado" in conectar.ler_convites()[c])
+        self.assertEqual(conectar.ler_convites()[c]["primeiro_ok"], primeiro)  # o 2º banco não mexe nele
 
         def erro(*a, **k):
             raise conectar.pluggy.ErroColeta("LOGIN_ERROR", "USER_AUTHORIZATION_NOT_GRANTED")
@@ -270,7 +317,7 @@ class TestServidorDashboard(tc.TestPainel):
 
         st, dash = self.admin("/api/dashboard")
         self.assertEqual(st, 200)
-        self.assertEqual(dash["meta"]["qualificados"], 1)
+        self.assertEqual((dash["meta"]["qualificados"], dash["meta"]["dois_ou_mais"]), (1, 1))
         self.assertEqual(dash["meta"]["ritmo_atual"], 1 / 3)
         self.assertEqual(dash["conexoes"]["erros"], [{"codigo": "USER_AUTHORIZATION_NOT_GRANTED", "n": 1}])
         self.assertTrue(dash["saude"]["tunel"]["ativo"])

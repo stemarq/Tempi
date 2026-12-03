@@ -183,11 +183,11 @@
     <h2 id="t-meta">Meta</h2>
     <div class="meta-duas">
       <div>
-        <div class="meta-topo"><strong id="d-qualif">0/0</strong><span id="d-qualif-txt">com 2 ou mais bancos ok</span></div>
+        <div class="meta-topo"><strong id="d-qualif">0/0</strong><span id="d-qualif-txt">na meta</span></div>
         <div class="barra"><i id="d-barra" style="width:0"></i></div>
       </div>
       <div>
-        <div class="meta-topo menor"><strong id="d-concluidos">0</strong><span>concluídos (1 ou mais bancos)</span></div>
+        <div class="meta-topo menor"><strong id="d-concluidos">0</strong><span id="d-concluidos-txt">concluídos (1 ou mais bancos)</span></div>
         <ul class="grupos" aria-label="Quem tem 1 banco">
           <li><span>Com 1 banco: só tem um</span><strong id="d-so-um">0</strong></li>
           <li><span>Com 1 banco: tem outro, não conectou</span><strong id="d-tem-outro">0</strong></li>
@@ -430,11 +430,13 @@
     const m = d.meta;
     $("#d-atualizado").textContent = "Atualizado às " + new Date(d.agora).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
     $("#d-qualif").textContent = `${m.qualificados}/${m.meta}`;
-    $("#d-concluidos").textContent = m.concluidos;
+    // com 1 banco na meta, o número da esquerda já é o de concluídos: aqui vai quem tem 2 ou mais
+    $("#d-concluidos").textContent = m.min_bancos <= 1 ? m.dois_ou_mais : m.concluidos;
+    $("#d-concluidos-txt").textContent = m.min_bancos <= 1 ? "com 2 ou mais bancos (melhor ainda)" : "concluídos (1 ou mais bancos)";
     $("#d-so-um").textContent = m.um_banco_so_tem_um;
     $("#d-tem-outro").textContent = m.um_banco_tem_outro;
     $("#d-com-arquivo").textContent = m.com_arquivo;
-    $("#d-qualif-txt").textContent = `com 2 ou mais bancos ok, meta até ${new Date(m.data + "T12:00").toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })}`;
+    $("#d-qualif-txt").textContent = `com ${m.min_bancos <= 1 ? "1 banco ou mais" : m.min_bancos + " ou mais bancos"} ok, meta até ${new Date(m.data + "T12:00").toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })}`;
     $("#d-barra").style.width = Math.min(100, 100 * m.qualificados / m.meta) + "%";
     $("#d-dias").textContent = m.dias_restantes;
     $("#d-dias-txt").textContent = m.dias_restantes === 1 ? "dia restante (hoje)" : "dias restantes, contando hoje";
@@ -444,7 +446,7 @@
     $("#d-atual").className = m.faltam ? (m.abaixo ? "ruim" : "bom") : "";
     const av = $("#d-ritmo-aviso");
     if (!m.faltam) { av.className = "ok-txt"; av.textContent = "Meta atingida."; av.hidden = false; }
-    else if (m.dias_restantes === 0) { av.className = "alerta"; av.textContent = `O prazo acabou com ${m.faltam} qualificados faltando.`; av.hidden = false; }
+    else if (m.dias_restantes === 0) { av.className = "alerta"; av.textContent = `O prazo acabou com ${m.faltam} participantes faltando.`; av.hidden = false; }
     else if (m.abaixo) { av.className = "alerta"; av.textContent = `Ritmo abaixo do necessário: ${n1(m.ritmo_atual)} por dia nos últimos 3 dias, precisa de ${n1(m.ritmo_necessario)} por dia.`; av.hidden = false; }
     else { av.className = "ok-txt"; av.textContent = "No ritmo para bater a meta."; av.hidden = false; }
 

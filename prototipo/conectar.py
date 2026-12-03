@@ -337,6 +337,8 @@ class Servidor:
             extra = {}
             if s.itens[item_id].get("arquivo"):
                 extra["arquivos"] = sorted(set(antes.get("arquivos") or []) | {item_id})
+            if not antes.get("primeiro_ok"):
+                extra["primeiro_ok"] = agora()  # para o ritmo da meta quando 1 banco já conta
             if dashboard.qualificado({"itens_ok": feitos, "nomes": nomes}):
                 extra["segundo_banco"] = s.segundo_banco = "conectou"  # vale mais que um "só tenho um" de antes
                 if not antes.get("qualificado"):
