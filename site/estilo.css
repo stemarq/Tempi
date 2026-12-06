@@ -23,7 +23,12 @@
   color-scheme: light;
 }
 * { box-sizing: border-box; }
-html { scroll-behavior: smooth; }
+html { scroll-behavior: smooth; scroll-snap-type: y proximity; }
+/* Pontos de parada: quando a rolagem termina perto de um deles, a página se acomoda ali.
+   "proximity" nunca prende: quem rola rápido passa direto. */
+.hero, .sec, .historia, .eng { scroll-snap-align: start; }
+.cap { scroll-snap-align: center; }
+.parada { position: absolute; left: 0; width: 1px; height: 1px; scroll-snap-align: start; pointer-events: none; }
 body { margin: 0; background: var(--branco); color: var(--tinta); font-family: var(--f-body); font-size: 17px; line-height: 1.6; -webkit-font-smoothing: antialiased; overflow-x: hidden; }
 a { color: inherit; }
 :focus-visible { outline: 2px solid var(--ultra); outline-offset: 3px; border-radius: 4px; }
@@ -50,7 +55,7 @@ p { margin: 0; }
 .pingo-on .ancora { background: transparent; }
 .pingo-on .pingo-estatico { opacity: 0; }
 
-.pingo { position: fixed; left: 0; top: 0; z-index: 40; width: 14px; height: 14px; border-radius: 50%; background: var(--ultra); box-shadow: 0 4px 14px rgba(75, 46, 255, .35); pointer-events: none; opacity: 0; will-change: transform; transition: opacity .3s ease; }
+.pingo { position: fixed; left: 0; top: 0; z-index: 40; width: 28px; height: 28px; transform-origin: 50% 50%; border-radius: 50%; background: var(--ultra); box-shadow: 0 4px 14px rgba(75, 46, 255, .35); pointer-events: none; opacity: 0; will-change: transform; transition: opacity .3s ease; }
 .pingo.visivel { opacity: 1; }
 
 /* ---------- abertura ---------- */
@@ -102,7 +107,7 @@ section { scroll-margin-top: var(--nav); }
 .graf-placar.bom { color: var(--ultra); }
 .cols { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 6px; }
 .col { display: grid; justify-items: center; gap: 4px; min-width: 0; }
-.col .area { position: relative; width: 100%; height: 300px; }
+.col .area { position: relative; width: 100%; height: 300px; contain: layout; }
 .col .sobra { position: absolute; left: 0; right: 0; bottom: 0; height: 0; border-radius: 6px 6px 0 0; background: rgba(142, 123, 255, .34); transition: height .7s cubic-bezier(.2, .8, .2, 1), background .4s ease; }
 .col .falta { position: absolute; left: 0; right: 0; height: 0; border: 0 dashed var(--coral); background: repeating-linear-gradient(-45deg, rgba(255, 107, 74, .32) 0 4px, rgba(255, 107, 74, .1) 4px 8px); transition: height .5s ease, background .4s ease; }
 .col .parcela { position: absolute; left: -2px; right: -2px; height: 3px; margin-bottom: -1.5px; border-radius: 2px; background: var(--tinta); transition: bottom .7s cubic-bezier(.2, .8, .2, 1), background .4s ease; }
@@ -248,6 +253,8 @@ footer .wrap { display: grid; justify-items: center; gap: 20px; }
 /* ---------- telas menores ---------- */
 @media (max-width: 960px) {
   .nav-links { display: none; }
+  /* o desfoque atrás do menu custa caro no celular; um branco quase opaco resolve */
+  .nav { backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--branco); }
   .impacto { grid-template-columns: 1fr; }
   .hist-grid { grid-template-columns: 1fr; gap: 0; }
   .graf-sticky { top: var(--nav); z-index: 5; background: var(--branco); padding-block: 10px; margin-inline: -24px; padding-inline: 24px; }
@@ -256,16 +263,23 @@ footer .wrap { display: grid; justify-items: center; gap: 20px; }
   .col .tag { display: none; }
   .graf-top { margin-bottom: 10px; }
   .graf-legenda { margin-top: 10px; }
-  .cap { min-height: 62vh; justify-content: flex-start; padding-top: 18vh; }
-  .painel-grid { grid-template-columns: 1fr; gap: 12px; align-content: center; }
+  .caps { padding-bottom: 30vh; }
+  .cap { min-height: 60vh; justify-content: flex-start; padding-top: 0; scroll-snap-align: start; scroll-margin-top: calc(var(--nav) + var(--graf-h, 300px) + 24px); }
+  .cap h3 + p { font-size: 17px; }
+  .painel-sec { height: 340vh; }
+  .painel-sticky { align-items: start; padding-top: calc(var(--nav) + 20px); }
+  .painel-grid { grid-template-columns: 1fr; gap: 8px; }
+  /* altura fixa para o texto do passo: o palco não pula quando o passo muda */
+  .passos { min-height: 196px; display: flex; flex-direction: column; }
+  .passos-barra { margin-top: auto; }
   .passos h2 { display: none; }
   .passos .eyebrow { margin-bottom: 8px; }
   .passos-lista li { display: none; }
   .passos-lista li.ativo { display: grid; border-top: 0; }
-  .passos-barra { margin-top: 4px; }
-  .palco { height: 46vh; }
-  .pilha { width: min(340px, 84vw); height: 270px; scale: .84; }
-  .camada { padding: 14px 16px; font-size: 13px; }
+  .palco { height: min(420px, calc(100svh - var(--nav) - 250px)); min-height: 320px; perspective: 1400px; }
+  .pilha { width: min(330px, 82vw); height: 270px; }
+  .camada { padding: 14px 16px; font-size: 13px; box-shadow: 0 16px 32px -20px rgba(23, 19, 58, .3); }
+  .palco-nota { right: auto; left: 0; }
   .lados { grid-template-columns: 1fr; }
 }
 @media (max-width: 520px) {

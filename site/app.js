@@ -7,6 +7,7 @@
   'use strict';
   var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   var raiz = document.documentElement;
+  var celular = window.matchMedia('(max-width: 960px)');
   var brl = function (v) { return 'R$ ' + v.toLocaleString('pt-BR'); };
 
   /* ============ 1. A HISTÓRIA DO RAFAEL ============ */
@@ -34,6 +35,7 @@
   var TEMPI = planoAjuste(SOBRA);
 
   var graf = document.getElementById('graf');
+  var grafSticky = document.querySelector('.graf-sticky');
   var colsEl = document.getElementById('cols');
   var caps = Array.prototype.slice.call(document.querySelectorAll('#historia .cap'));
   var cols = MESES.map(function (m, i) {
@@ -76,6 +78,7 @@
   }
   function historiaPasso() {
     var linha = window.innerHeight * 0.55, c = 0;
+    if (celular.matches) linha = Math.max(linha, grafSticky.getBoundingClientRect().bottom + 60);
     caps.forEach(function (el, i) { if (el.getBoundingClientRect().top < linha) c = i; });
     caps.forEach(function (el, i) { el.classList.toggle('ativo', i === c); });
     if (c !== cap) { cap = c; contar(c); }
@@ -108,17 +111,33 @@
     // as telas já vistas ficam empilhadas por baixo (opacas: nada vaza);
     // as que ainda não chegaram esperam acima, invisíveis. No passo 04 a última fica de frente.
     var frente = p === 3;
-    pilha.style.transform = frente ? 'none' : 'rotateX(50deg) rotateZ(-32deg)';
+    pilha.style.transform = frente ? 'none' : celular.matches ? 'rotateX(42deg) rotateZ(-18deg)' : 'rotateX(50deg) rotateZ(-32deg)';
+    var passoZ = celular.matches ? 30 : 46;
     camadas.forEach(function (c, i) {
       var z, op;
       if (frente) { z = i === 3 ? 0 : -40; op = i === 3 ? 1 : 0; }
-      else if (i <= p) { z = i * 46 + (i === p ? 30 : 0); op = 1; }
-      else { z = i * 46 + 220; op = 0; }
+      else if (i <= p) { z = i * passoZ + (i === p ? 24 : 0); op = 1; }
+      else { z = i * passoZ + 200; op = 0; }
       c.style.transform = 'translateZ(' + z + 'px)';
       c.style.opacity = op;
       c.classList.toggle('ativa', i === p);
     });
     pingoRealvo();
+  }
+
+  // pontos de parada da rolagem (scroll-snap): um no meio de cada passo
+  var marcas = [0, 1, 2, 3].map(function () {
+    var m = document.createElement('div');
+    m.className = 'parada';
+    m.setAttribute('aria-hidden', 'true');
+    painel.appendChild(m);
+    return m;
+  });
+  function posicionarMarcas() {
+    // no celular, o texto de cada capítulo para logo abaixo do gráfico fixo
+    raiz.style.setProperty('--graf-h', grafSticky.offsetHeight + 'px');
+    var curso = painel.offsetHeight - window.innerHeight;
+    marcas.forEach(function (m, i) { m.style.top = Math.round(curso * (i + 0.5) / 4) + 'px'; });
   }
 
   /* ============ 3. O PINGO ============ */
@@ -133,6 +152,7 @@
     contato: function () { return document.getElementById('ancora-contato'); },
     rodape: function () { return document.getElementById('ancora-rodape'); }
   };
+  var PINGO_BASE = 28; // o elemento tem tamanho fixo; o tamanho visível vem da escala
   var P = { ativo: false, x: 0, y: 0, s: 14, el: null, salto: null, pouso: 0 };
 
   function secaoAtiva() {
@@ -173,8 +193,8 @@
         } else { P.x = a.x; P.y = a.y; P.s = a.s; }
         var q = (agora - P.pouso) / 260;
         if (P.pouso && q < 1) { var w = Math.sin(Math.PI * q) * 0.28; sx = 1 + w; sy = 1 - w; }
-        pingo.style.width = pingo.style.height = P.s + 'px';
-        pingo.style.transform = 'translate(' + (P.x - P.s / 2) + 'px,' + (P.y - P.s / 2) + 'px) scale(' + sx + ',' + sy + ')';
+        var esc = P.s / PINGO_BASE;
+        pingo.style.transform = 'translate3d(' + (P.x - PINGO_BASE / 2) + 'px,' + (P.y - PINGO_BASE / 2) + 'px,0) scale(' + (esc * sx) + ',' + (esc * sy) + ')';
       }
     }
     requestAnimationFrame(quadro);
@@ -195,9 +215,19 @@
   else setTimeout(function () { ligarPingo(null); }, 7600); // garantia, caso a abertura não rode
 
   /* ============ início ============ */
-  function rolar() { if (window.TempiCenario) window.TempiCenario.passo(); historiaPasso(); painelPasso(); }
-  window.addEventListener('scroll', rolar, { passive: true });
-  window.addEventListener('resize', rolar);
+  var pedido = false;
+  function rolar() { pedido = false; if (window.TempiCenario) window.TempiCenario.passo(); historiaPasso(); painelPasso(); }
+  function pedirRolar() { if (!pedido) { pedido = true; requestAnimationFrame(rolar); } }
+  var largura = window.innerWidth;
+  function redimensionar() {
+    posicionarMarcas();
+    // no celular, a barra de endereço some e volta: só refaz o painel quando a largura muda
+    if (window.innerWidth !== largura) { largura = window.innerWidth; passo = -1; }
+    pedirRolar();
+  }
+  window.addEventListener('scroll', pedirRolar, { passive: true });
+  window.addEventListener('resize', redimensionar);
+  posicionarMarcas();
   rolar();
   requestAnimationFrame(quadro);
 })();

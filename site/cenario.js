@@ -36,8 +36,11 @@
   var PESOS = [14, 14, 12, 10, 8, 7, 9, 6, 5];
 
   function semear() {
+    // no celular a barra de endereço some e volta e dispara resize; o palco (100svh) não muda, então não há o que refazer
+    if (palco.clientWidth === W && palco.clientHeight === H) return;
     var dpr = Math.min(2, window.devicePixelRatio || 1);
     W = palco.clientWidth; H = palco.clientHeight; movel = W < 760;
+    desenhado = -1;
     campo.width = W * dpr; campo.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     objs = [];
     var semente = 3, rnd = function () { semente = (semente * 16807) % 2147483647; return semente / 2147483647; };
@@ -76,8 +79,12 @@
     } else raio = 0;
     return { x: x, y: y, r: Math.max(0, raio) };
   }
+  // só desenha quando algo muda: a rolagem andou ou ainda há coisas caindo/voltando
+  var desenhado = -1, mexendo = true;
   function quadro() {
     if (!ativo) return;
+    if (prog === desenhado && !mexendo) { requestAnimationFrame(quadro); return; }
+    desenhado = prog; mexendo = false;
     buraco = posBuraco(prog);
     ctx.clearRect(0, 0, W, H);
     // quarteirões ao fundo
@@ -97,6 +104,7 @@
       var cai = buraco.r > o.s * .62 && d < buraco.r + o.s * .25;
       var alvo = cai ? 1 : 0;
       o.t += reduce ? (alvo - o.t) : (alvo - o.t) * (alvo ? .09 : .14);
+      if (Math.abs(alvo - o.t) > .002) mexendo = true; else o.t = alvo;
       if (o.t > .995) return;
       var e = ease(Math.min(1, o.t));
       var x = o.x + (buraco.x - o.x) * e, y = o.y + (buraco.y - o.y) * e, esc = 1 - e;
@@ -129,7 +137,21 @@
     if (bat === 4) return centro;  // a Tempi no lugar do buraco
     return document.getElementById(bat >= 5 ? 'ancora-cenario' : 'ancora-en' + Math.max(0, bat));
   }
+  // pontos de parada da rolagem (scroll-snap), um em cada fala, onde a cena já está completa
+  var PARADAS = [.36, .49, .68, .85, .95];
+  var marcas = PARADAS.map(function () {
+    var m = document.createElement('div');
+    m.className = 'parada';
+    m.setAttribute('aria-hidden', 'true');
+    sec.appendChild(m);
+    return m;
+  });
+  function posicionarMarcas() {
+    var curso = sec.offsetHeight - window.innerHeight;
+    marcas.forEach(function (m, i) { m.style.top = Math.round(curso * PARADAS[i]) + 'px'; });
+  }
   semear();
-  window.addEventListener('resize', function () { semear(); passoRolagem(); });
+  posicionarMarcas();
+  window.addEventListener('resize', function () { semear(); posicionarMarcas(); passoRolagem(); });
   window.TempiCenario = { passo: passoRolagem, ancora: ancora };
 })();
