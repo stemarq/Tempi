@@ -72,6 +72,8 @@ class ExtratoReal:
     fatura_mes: np.ndarray | None = None  # (n, meses) valor da fatura que vence em cada mês (API de cartão)
     mesma_contraparte: dict = field(default_factory=dict)
     rotulos: dict = field(default_factory=dict)
+    fluxo_empresa: np.ndarray | None = None  # (n, F) o fluxo é pago por (ou para) empresa, pelo CNPJ
+    perfil: np.ndarray | None = None          # (n,) perfil de renda declarado, quando se sabe
     bancos_nao_conectados: list = field(default_factory=list)  # por pessoa: bancos de onde vêm/vão transferências próprias
 
     def mensal(self, diario):
@@ -144,6 +146,7 @@ def _movimentos(dados: dict) -> list[dict]:
                          "desc": _limpa(desc), "desc_bruta": desc, "conta": conta["id"],
                          "categoria": (tx.get("category") or ""), "propria": propria,
                          "pessoa": len(doc_outro) == 11 and doc_outro not in titular,
+                         "empresa": len(doc_outro) == 14,
                          "banco": (((tx.get("paymentData") or {}).get(outro) or {}).get("routingNumberISPB") or "")})
     return movs
 
@@ -185,7 +188,7 @@ def _pessoa(dados: dict):
         for f in faturas:  # pagamento não aparece na conta: usa a fatura
             movs.append({"data": _dia(f["dueDate"]), "valor": -abs(float(f["totalAmount"])), "chave": "CARTAO",
                          "nome": "FATURA DO CARTÃO", "desc": "FATURA", "desc_bruta": "FATURA", "conta": "",
-                         "categoria": "", "propria": False, "pessoa": False, "banco": ""})
+                         "categoria": "", "propria": False, "pessoa": False, "empresa": False, "banco": ""})
     venc = [_dia(f["dueDate"]).day for f in faturas] or [m["data"].day for m in movs if m["chave"] == "CARTAO"]
     dia_venc = int(np.bincount(venc).argmax()) if venc else 10
     return movs, min(dia_venc, 28), faturas, sorted(bancos)
@@ -212,7 +215,7 @@ def montar(downloads: list[dict], hoje: date | None = None) -> ExtratoReal:
 
     ev_c, ev_f, ev_t, ev_v = [], [], [], []
     essencial = np.zeros((n, T), dtype=np.float32)
-    descr_pessoas, cartao_idx, venc = [], [], []
+    descr_pessoas, cartao_idx, venc, empresa_pessoas = [], [], [], []
     fatura_mes = np.full((n, meses), np.nan)
     for i, (movs, dia_venc, faturas, _) in enumerate(pessoas):
         for fat in faturas:  # o valor fica conhecido no fechamento, antes do pagamento
@@ -251,6 +254,9 @@ def montar(downloads: list[dict], hoje: date | None = None) -> ExtratoReal:
                 ev_c.append(i); ev_f.append(f); ev_t.append(dia_abs(x["data"])); ev_v.append(x["valor"])
         f_outras, f_diversos = len(rec), len(rec) + 1
         nomes += ["OUTRAS ENTRADAS (EVENTUAIS)", "DIVERSOS (SAÍDAS GRANDES EVENTUAIS)"]
+        # fluxo de empresa: a maioria das transações tem CNPJ do outro lado (contas próprias e Pix agregados, não)
+        empresa_pessoas.append([k not in sempre and sum(x.get("empresa", False) for x in grupos[k]) * 2 > len(grupos[k])
+                                for k in rec] + [False, False])
         for k, g in grupos.items():
             if k in rec:
                 continue
@@ -267,8 +273,10 @@ def montar(downloads: list[dict], hoje: date | None = None) -> ExtratoReal:
 
     F = max(len(d) for d in descr_pessoas)
     descricao = np.full((n, F), "", dtype=object)
+    fluxo_empresa = np.zeros((n, F), dtype=bool)
     for i, d in enumerate(descr_pessoas):
         descricao[i, :len(d)] = d
+        fluxo_empresa[i, :len(d)] = empresa_pessoas[i]
     # o calendário usa um índice único para o cartão: o cartão é sempre o fluxo 0 quando existe
     tem_cartao = [c for c in cartao_idx if c is not None]
     fluxo_cartao = 0 if tem_cartao and all(c in (0, None) for c in cartao_idx) else None
@@ -285,5 +293,5 @@ def montar(downloads: list[dict], hoje: date | None = None) -> ExtratoReal:
         gasto_essencial=essencial, descricao=descricao, dia_venc_cartao=np.asarray(venc),
         fluxo_cartao=fluxo_cartao, mes_calendario_0=np.full(n, inicio.month - 1), fatura_mes=fatura_mes,
         entradas=entradas, saidas_fixas=saidas, rotulos={fluxo_cartao: "cartão"} if fluxo_cartao is not None else {},
-        bancos_nao_conectados=[p[3] for p in pessoas],
+        bancos_nao_conectados=[p[3] for p in pessoas], fluxo_empresa=fluxo_empresa,
     )

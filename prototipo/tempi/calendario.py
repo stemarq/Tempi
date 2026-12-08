@@ -17,13 +17,24 @@ cliente, que explica de onde vem a estimativa.
 
 Nada depois do dia d do mês m é lido, exceto o valor da fatura do cartão já
 fechada, que o banco do cliente já publicou.
+
+Calendário do Brasil (tempi/brasil.py): com só 12 meses de extrato, os meses
+testados nunca têm o mesmo mês do ano anterior, e o 13º passaria despercebido.
+Então o 13º de quem se declarou CLT e recebe salário estável de uma empresa
+entra pela lei (metade até 30/11, metade até 20/12). E, num
+extrato real (com datas de verdade), a renda só é dada como sumida depois de 3
+dias úteis, não 3 dias corridos: feriado e fim de semana atrasam o pagamento (desligado por ora,
+ver FOLGA_EM_DIAS_UTEIS).
 """
 
+import calendar
 import warnings
+from datetime import date
 
 import numpy as np
 import pandas as pd
 
+from . import brasil
 from .dados import (DIAS, ESSENCIAL, FECHAMENTO_CARTAO, FL, FLUXOS, MESMA_CONTRAPARTE, ROTULO_OPEN_FINANCE,
                     Carteira)
 
@@ -32,6 +43,20 @@ JANELA = 12
 RECORRENTE = 0.75  # presença mínima para tratar um fluxo como recorrente
 F = len(FLUXOS)
 CARTAO = FL["fatura_cartao"]
+FOLGA_RENDA = 3  # dias depois do dia mais tardio de costume antes de dar a renda como sumida
+# Contar a folga em dias úteis (feriado e fim de semana atrasam o pagamento) em vez de corridos.
+# Desligado: no único participante real até 08/12/2026 o alarme antigo acertava, e contar em dias úteis levou
+# os meses piores que o pessimista de 38% para 40% (1 previsão em 48; ruído, mas no critério que já está fora
+# do alvo). Religar e medir de novo com mais participantes (python avaliar_piloto.py).
+FOLGA_EM_DIAS_UTEIS = False
+# Chance de haver 13º, pelo perfil de renda declarado. Só quem declarou salário fixo: sem perfil, a regra
+# erra para o lado perigoso (prevê 13º para quem tem renda mensal estável de empresa sem ser CLT, e a previsão
+# fica otimista); deixar de prever um 13º real só deixa a previsão cautelosa. Na carteira sintética, com perfil
+# desconhecido para todos, o erro de novembro/dezembro dos sazonais foi de 7% para 17% da renda.
+# Aposentados recebem em outra época (ver tempi/brasil.py).
+P13_PERFIL = {"clt": 0.9}
+P13_OUTROS = 0.0
+CV_13 = 0.25  # só salário estável: desvio do valor mensal até 25% da média
 
 
 class Calendario:
@@ -59,6 +84,17 @@ class Calendario:
                      for a, b in zip(limites[:-1], limites[1:])]
         self.essencial_mes = c.gasto_essencial.reshape(c.n, c.meses, DIAS).sum(axis=2, dtype=float)
         self._stats = {}
+        # Calendário do Brasil
+        self.inicio = getattr(c, "inicio", None)            # extrato real: 1º dia do mês 0
+        self.mes_cal0 = np.asarray(c.mes_calendario_0)
+        self.empresa = getattr(c, "fluxo_empresa", None)    # extrato real: (n, F) fluxo pago por empresa (CNPJ)
+        # 13º: num extrato real cai no mesmo fluxo do salário (mesmo CNPJ); na carteira sintética, num fluxo ligado
+        self._pares13 = ([(f, f) for f in range(self.F)] if self.empresa is not None
+                         else [(dono, f) for f, dono in self.ligados.items()])
+        perfil = getattr(c, "perfil", None)
+        self.p13 = (np.full(c.n, P13_OUTROS) if perfil is None else
+                    np.array([P13_PERFIL.get(str(p), P13_OUTROS) for p in perfil]))
+        self._limites = {}
 
     # ---------- o que se sabe de cada fluxo antes do mês m ----------
 
@@ -139,7 +175,8 @@ class Calendario:
         p = np.where(recorrente, 1.0, pres * (DIAS - d) / DIAS)
         # Renda recorrente que não caiu até 3 dias depois do dia mais tardio de
         # costume: algo mudou (atraso, desemprego). Contas continuam devidas.
-        sumiu = recorrente & entrada & (cnt == 0) & (d > s["dia_max"][idx] + 3)
+        limite = self._limite_sumiu(m)[np.clip(s["dia_max"][idx], 0, DIAS - 1).astype(int)]
+        sumiu = recorrente & entrada & (cnt == 0) & (s["dia_max"][idx] >= 0) & (d > limite)
         p = np.where(sumiu, 0.35, p)
         # Eventos anuais: pagamento extra de uma contraparte que já paga renda
         # recorrente (o 13º vem do mesmo CNPJ do salário), no mesmo mês do ano
@@ -157,6 +194,13 @@ class Calendario:
 
         esperado = p * faltam * por_evento
         var = (desvio * faltam / n_tip) ** 2 * np.where(recorrente, 1, 0.5) + (faltam * por_evento) ** 2 * p * (1 - p)
+
+        # 13º pelo calendário, quando não há o mesmo mês do ano anterior para olhar
+        # (num extrato real, sempre: lá o 13º se mistura ao salário no mesmo fluxo).
+        if self.empresa is not None or not s["ano_passado_ok"]:
+            extra, extra_var = self._decimo(m, d, idx, s, cnt)
+            esperado = esperado + extra
+            var = var + extra_var
 
         # Fatura do cartão já fechada: valor conhecido, sem incerteza.
         fatura = self._cartao_fechado(m, d, idx)
@@ -186,6 +230,62 @@ class Calendario:
             _ess_visto=ess_visto, _conhecida=conhecida,
         )
 
+    # ---------- calendário do Brasil ----------
+
+    def _limite_sumiu(self, m: int) -> np.ndarray:
+        """Para cada dia de costume (0..DIAS-1): até que dia (índice) a renda ainda pode cair sem alarme."""
+        if m in self._limites:
+            return self._limites[m]
+        lim = np.arange(DIAS) + FOLGA_RENDA
+        if FOLGA_EM_DIAS_UTEIS and self.inicio is not None:
+            k = self.inicio.month - 1 + m
+            ano, mes = self.inicio.year + k // 12, k % 12 + 1
+            ultimo = calendar.monthrange(ano, mes)[1]
+            for dia in range(DIAS):
+                fim = brasil.somar_dias_uteis(date(ano, mes, min(dia + 1, ultimo)), FOLGA_RENDA)
+                lim[dia] = fim.day - 1 if (fim.year, fim.month) == (ano, mes) else 10 * DIAS  # passou do mês
+        self._limites[m] = lim
+        return lim
+
+    def _fonte13(self, s: dict, idx: np.ndarray, dono: int) -> np.ndarray:
+        """Quem tem, no fluxo `dono`, um salário: entrada mensal recorrente e estável, paga por empresa."""
+        v = s["valor_mes"][idx, dono]
+        with np.errstate(all="ignore"):
+            estavel = np.nan_to_num(s["desvio"][idx, dono] / v, nan=1.0) < CV_13
+        ok = (s["presenca"][idx, dono] >= RECORRENTE) & (s["n_tipico"][idx, dono] == 1) & (v > 0) & estavel
+        if self.empresa is not None:
+            ok &= self.empresa[idx, dono]
+        return ok
+
+    def _decimo(self, m: int, d: int, idx: np.ndarray, s: dict, cnt: np.ndarray):
+        """O que se espera do 13º no resto do mês m (valor e variância por fluxo)."""
+        extra, var = np.zeros((len(idx), self.F)), np.zeros((len(idx), self.F))
+        cal = (self.mes_cal0[idx] + m) % 12
+        p = self.p13[idx]
+        for mes, (ate, fracao) in brasil.DECIMO_TERCEIRO.items():
+            no_mes = (cal == mes) & (p > 0) & (d < ate)  # ainda dentro do prazo da lei
+            if not no_mes.any():
+                continue
+            for dono, alvo in self._pares13:
+                v = fracao * s["valor_mes"][idx, dono]
+                # já caiu? (no mesmo fluxo do salário, é a transação além das de costume)
+                ja = cnt[:, alvo] - (s["n_tipico"][idx, dono] if alvo == dono else 0) >= 1
+                ok = no_mes & ~ja & self._fonte13(s, idx, dono)
+                extra[:, alvo] += np.where(ok, p * v, 0)
+                var[:, alvo] += np.where(ok, v ** 2 * p * (1 - p), 0)
+        return extra, var
+
+    def _decimo_futuro(self, m: int, alvo_mes: int) -> np.ndarray:
+        """13º esperado no mês inteiro `alvo_mes`, com o que se sabe no início do mês m."""
+        s, todos = self.estatisticas(m), np.arange(self.c.n)
+        cal = (self.mes_cal0 + alvo_mes) % 12
+        out = np.zeros(self.c.n)
+        for mes, (_, fracao) in brasil.DECIMO_TERCEIRO.items():
+            for dono, _alvo in self._pares13:
+                ok = (cal == mes) & self._fonte13(s, todos, dono)
+                out += np.where(ok, self.p13 * fracao * s["valor_mes"][:, dono], 0)
+        return out
+
     def prever(self, m: int, d: int, idx: np.ndarray):
         """Sobra do mês m (já visto + previsto), central e pessimista (R$)."""
         k = self.componentes(m, d, idx)
@@ -211,6 +311,10 @@ class Calendario:
                 if 0 <= ref < m:
                     extra = np.where(rec[:, dono] & ~rec[:, f], self.tot[:, f, ref], 0)
                     out[:, j] += extra - np.where(rec[:, dono] & ~rec[:, f], s["presenca"][:, f] * s["valor_mes"][:, f], 0)
+        # Sem o mesmo mês do ano anterior (ou num extrato real): o 13º pelo calendário.
+        for j, alvo in enumerate(alvos):
+            if self.empresa is not None or not (0 <= alvo - 12 < m):
+                out[:, j] += self._decimo_futuro(m, alvo)
         return out
 
     # ---------- explicação ----------

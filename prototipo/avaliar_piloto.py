@@ -81,9 +81,12 @@ def ler_perfis(pasta: Path) -> dict[str, str]:
 
 # ---------------- cálculo ----------------
 
-def avaliar_pessoa(dados: dict) -> tuple[dict, pd.DataFrame]:
-    """Resumo da pessoa e as previsões do teste no passado (vazio se não é elegível)."""
+def avaliar_pessoa(dados: dict, perfil: str = "") -> tuple[dict, pd.DataFrame]:
+    """Resumo da pessoa e as previsões do teste no passado (vazio se não é elegível).
+
+    O perfil declarado entra só como chance de 13º (tempi/calendario.py), nunca como valor."""
     ex = extrato.montar([dados])
+    ex.perfil = np.array([perfil])
     completos = ex.meses - 1
     ent = ex.mensal(ex.entradas)[0, :-1]
     escala = max(float(np.median(ent)), 100.0) if completos else 100.0
@@ -148,8 +151,8 @@ def recalibrar(t: pd.DataFrame) -> tuple[pd.DataFrame, float]:
 def avaliar(downloads: dict[str, dict], perfis: dict[str, str]) -> dict:
     pessoas, previsoes = [], []
     for codigo, dados in downloads.items():
-        info, t = avaliar_pessoa(dados)
         perfil = perfis.get(codigo, "")
+        info, t = avaliar_pessoa(dados, perfil)
         info.update(codigo=codigo, perfil=perfil or "não informado",
                     variavel_declarada=perfil in RENDA_VARIAVEL if perfil else None,
                     variavel_medida=bool(info["cv_renda"] > CV_VARIAVEL))
