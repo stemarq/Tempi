@@ -125,21 +125,6 @@
     pingoRealvo();
   }
 
-  // pontos de parada da rolagem (scroll-snap): um no meio de cada passo
-  var marcas = [0, 1, 2, 3].map(function () {
-    var m = document.createElement('div');
-    m.className = 'parada';
-    m.setAttribute('aria-hidden', 'true');
-    painel.appendChild(m);
-    return m;
-  });
-  function posicionarMarcas() {
-    // no celular, o texto de cada capítulo para logo abaixo do gráfico fixo
-    raiz.style.setProperty('--graf-h', grafSticky.offsetHeight + 'px');
-    var curso = painel.offsetHeight - window.innerHeight;
-    marcas.forEach(function (m, i) { m.style.top = Math.round(curso * (i + 0.5) / 4) + 'px'; });
-  }
-
   /* ============ 3. O PINGO ============ */
   var pingo = document.getElementById('pingo');
   var secoes = Array.prototype.slice.call(document.querySelectorAll('[data-secao]'));
@@ -220,14 +205,12 @@
   function pedirRolar() { if (!pedido) { pedido = true; requestAnimationFrame(rolar); } }
   var largura = window.innerWidth;
   function redimensionar() {
-    posicionarMarcas();
     // no celular, a barra de endereço some e volta: só refaz o painel quando a largura muda
     if (window.innerWidth !== largura) { largura = window.innerWidth; passo = -1; }
     pedirRolar();
   }
   window.addEventListener('scroll', pedirRolar, { passive: true });
   window.addEventListener('resize', redimensionar);
-  posicionarMarcas();
   rolar();
   requestAnimationFrame(quadro);
 })();

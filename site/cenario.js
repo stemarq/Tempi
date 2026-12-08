@@ -137,21 +137,60 @@
     if (bat === 4) return centro;  // a Tempi no lugar do buraco
     return document.getElementById(bat >= 5 ? 'ancora-cenario' : 'ancora-en' + Math.max(0, bat));
   }
-  // pontos de parada da rolagem (scroll-snap), um em cada fala, onde a cena já está completa
-  var PARADAS = [.36, .49, .68, .85, .95];
-  var marcas = PARADAS.map(function () {
-    var m = document.createElement('div');
-    m.className = 'parada';
-    m.setAttribute('aria-hidden', 'true');
-    sec.appendChild(m);
-    return m;
-  });
-  function posicionarMarcas() {
-    var curso = sec.offsetHeight - window.innerHeight;
-    marcas.forEach(function (m, i) { m.style.top = Math.round(curso * PARADAS[i]) + 'px'; });
+  /* ---------- rolagem automática ----------
+     Dentro do cenário, quando a rolagem para entre duas falas, a página desliza sozinha até a próxima,
+     no sentido em que a pessoa rolava. Qualquer toque, roda do mouse ou tecla interrompe na hora.
+     Paradas em fração do percurso, cada uma onde a cena daquela fala já está completa. */
+  var PARADAS = [0, .36, .49, .68, .85, .95];
+  var auto = null, dedo = false, espera = 0, repouso = window.scrollY;
+  function inicioSec() { return sec.getBoundingClientRect().top + window.scrollY; }
+  function curso() { return Math.max(1, sec.offsetHeight - window.innerHeight); }
+  var suave = function (k) { return k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2; };
+  function deslizar(destino) {
+    var y0 = window.scrollY, dist = destino - y0, t0 = null;
+    var dur = Math.min(1500, Math.max(700, Math.abs(dist) * .55));
+    auto = { destino: destino };
+    var este = auto;
+    function passo(agora) {
+      if (auto !== este) return;  // interrompido
+      if (t0 === null) t0 = agora;
+      var k = Math.min(1, (agora - t0) / dur);
+      window.scrollTo({ top: y0 + dist * suave(k), behavior: 'instant' });
+      if (k < 1) requestAnimationFrame(passo);
+      else { auto = null; repouso = window.scrollY; }
+    }
+    requestAnimationFrame(passo);
   }
+  function parar() { if (auto) { auto = null; repouso = window.scrollY; } }
+  function assentou() {
+    if (auto || dedo || reduce) return;
+    var y = window.scrollY, ini = inicioSec(), c = curso();
+    var p = (y - ini) / c, pAntes = (repouso - ini) / c;
+    var ultimo = PARADAS[PARADAS.length - 1];
+    var dir = y > repouso + 4 ? 1 : y < repouso - 4 ? -1 : 0;
+    repouso = y;
+    if (!dir || p < 0 || p > ultimo + .002) return;  // fora do cenário: rolagem livre
+    // nunca puxa contra o sentido da rolagem. Quem acabou de entrar por cima fica na primeira fala.
+    if (dir > 0 && pAntes < 0 && p < .12) return;
+    var alvo = null;
+    if (dir > 0) { for (var i = 0; i < PARADAS.length; i++) if (PARADAS[i] > p + .003) { alvo = PARADAS[i]; break; } }
+    else { for (var j = PARADAS.length - 1; j >= 0; j--) if (PARADAS[j] < p - .003) { alvo = PARADAS[j]; break; } }
+    if (alvo === null) return;
+    var destino = Math.round(ini + alvo * c);
+    if (Math.abs(destino - y) > 3) deslizar(destino);
+  }
+  function aoRolar() {
+    if (auto) return;
+    clearTimeout(espera);
+    espera = setTimeout(assentou, 160);
+  }
+  window.addEventListener('scroll', aoRolar, { passive: true });
+  window.addEventListener('touchstart', function () { dedo = true; parar(); clearTimeout(espera); }, { passive: true });
+  window.addEventListener('touchend', function () { dedo = false; aoRolar(); }, { passive: true });
+  window.addEventListener('touchcancel', function () { dedo = false; aoRolar(); }, { passive: true });
+  ['wheel', 'mousedown', 'keydown'].forEach(function (ev) { window.addEventListener(ev, parar, { passive: true }); });
+
   semear();
-  posicionarMarcas();
-  window.addEventListener('resize', function () { semear(); posicionarMarcas(); passoRolagem(); });
+  window.addEventListener('resize', function () { semear(); passoRolagem(); });
   window.TempiCenario = { passo: passoRolagem, ancora: ancora };
 })();

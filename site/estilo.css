@@ -23,12 +23,7 @@
   color-scheme: light;
 }
 * { box-sizing: border-box; }
-html { scroll-behavior: smooth; scroll-snap-type: y proximity; }
-/* Pontos de parada: quando a rolagem termina perto de um deles, a página se acomoda ali.
-   "proximity" nunca prende: quem rola rápido passa direto. */
-.hero, .sec, .historia, .eng { scroll-snap-align: start; }
-.cap { scroll-snap-align: center; }
-.parada { position: absolute; left: 0; width: 1px; height: 1px; scroll-snap-align: start; pointer-events: none; }
+html { scroll-behavior: smooth; }
 body { margin: 0; background: var(--branco); color: var(--tinta); font-family: var(--f-body); font-size: 17px; line-height: 1.6; -webkit-font-smoothing: antialiased; overflow-x: hidden; }
 a { color: inherit; }
 :focus-visible { outline: 2px solid var(--ultra); outline-offset: 3px; border-radius: 4px; }
@@ -264,7 +259,7 @@ footer .wrap { display: grid; justify-items: center; gap: 20px; }
   .graf-top { margin-bottom: 10px; }
   .graf-legenda { margin-top: 10px; }
   .caps { padding-bottom: 30vh; }
-  .cap { min-height: 60vh; justify-content: flex-start; padding-top: 0; scroll-snap-align: start; scroll-margin-top: calc(var(--nav) + var(--graf-h, 300px) + 24px); }
+  .cap { min-height: 60vh; justify-content: flex-start; padding-top: 0; }
   .cap h3 + p { font-size: 17px; }
   .painel-sec { height: 340vh; }
   .painel-sticky { align-items: start; padding-top: calc(var(--nav) + 20px); }
