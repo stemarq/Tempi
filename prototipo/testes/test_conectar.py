@@ -54,7 +54,7 @@ class PluggyFalsa:
 
 def processar_falso(cli, item_id, opcoes, pasta, sandbox, limite_s=600, codigo=None):
     time.sleep(0.05)
-    return {"codigo": "BCDFGHJK", "contas": 1, "meses": 12, "transacoes": 100, "faltam": ["Itaú"]}
+    return {"codigo": "BCDFGHJK", "contas": 1, "meses": 12, "transacoes": 100, "faltam": ["Itaú"], "parte_faltam": {"Itaú": 0.46}}
 
 
 class Base(unittest.TestCase):
@@ -115,6 +115,7 @@ class TestLocal(Base):
         self.assertEqual(s["bancos"], [{"nome": "Nubank", "estado": "ok"}])
         self.assertEqual(s["codigo"], "BCDFGHJK")
         self.assertEqual(s["faltam"], ["Itaú"])
+        self.assertEqual(s["parte_faltam"], 0.46)
 
     def test_sair_no_modo_presencial(self):
         _, s = self.post("/api/sessao", {})
@@ -588,3 +589,12 @@ class TestPainelAccess(TestPainel):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestParteDasEntradas(unittest.TestCase):
+    def test_so_conta_os_bancos_que_faltam(self):
+        parte = {"Itaú": 0.3, "Nubank": 0.2}
+        self.assertEqual(conectar.parte_das_entradas(parte, ["Itaú", "Nubank"]), 0.5)
+        self.assertEqual(conectar.parte_das_entradas(parte, ["Itaú"]), 0.3)
+        self.assertIsNone(conectar.parte_das_entradas(parte, []))
+        self.assertIsNone(conectar.parte_das_entradas({}, ["Itaú"]))

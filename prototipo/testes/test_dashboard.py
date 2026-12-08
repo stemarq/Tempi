@@ -319,6 +319,7 @@ class TestServidorDashboard(tc.TestPainel):
         # as transferências vinham do Itaú, que agora está conectado: não falta mais nada
         self.assertEqual(conectar.ler_convites()[c]["faltam"], [])
         self.assertEqual(self.estado(c)["faltam"], [])
+        self.assertIsNone(self.estado(c)["parte_faltam"])
 
         def erro(*a, **k):
             raise conectar.pluggy.ErroColeta("LOGIN_ERROR", "USER_AUTHORIZATION_NOT_GRANTED")

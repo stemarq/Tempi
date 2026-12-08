@@ -111,6 +111,7 @@ class Sessao:
         self.itens: dict[str, dict] = {}         # item_id -> {"nome", "estado", "ordem"}
         self.codigo: str | None = None
         self.faltam: list = []
+        self.parte_faltam: float | None = None   # parte das entradas que veio dos bancos que faltam
         self.segundo_banco: str | None = None    # "conectou", "so_tem_um" ou None (não respondeu)
 
     def bancos_ok(self) -> set:
@@ -124,7 +125,8 @@ class Sessao:
                                 **({"motivo": b["motivo"]} if b["estado"] == "erro" and b.get("motivo") else {}),
                                 **({"arquivo": True} if b.get("arquivo") else {}))
                            for b in bancos],
-                "codigo": self.codigo, "faltam": self.faltam, "segundo_banco": self.segundo_banco}
+                "codigo": self.codigo, "faltam": self.faltam,
+                "parte_faltam": self.parte_faltam, "segundo_banco": self.segundo_banco}
 
 
 class Servidor:
@@ -176,6 +178,7 @@ class Servidor:
                 s.opcoes = dados.get("opcoes")  # o servidor pode ter reiniciado
                 s.codigo = dados.get("codigo")
                 s.segundo_banco = dados.get("segundo_banco")
+                s.faltam, s.parte_faltam = dados.get("faltam") or [], dados.get("parte_faltam")
                 if not dados.get("aberto"):
                     alterar_convite(convite, aberto=agora())
                 feitos, nomes = set(dados.get("itens_ok") or []), dados.get("nomes") or {}
@@ -331,6 +334,7 @@ class Servidor:
             # "vimos transferências vindas de X": só os bancos que a pessoa ainda não conectou nem enviou
             faltam = sem_os_conectados(r.get("faltam") or [], bancos + list((antes.get("nomes") or {}).values()))
             s.codigo, s.faltam = r["codigo"], faltam
+            s.parte_faltam = parte_das_entradas(r.get("parte_faltam") or {}, faltam)
             if len(s.bancos_ok()) >= 2:
                 s.segundo_banco = "conectou"
         if self.publico:  # para o painel: o código da pessoa, quais bancos entraram e quais já foram baixados
@@ -346,7 +350,7 @@ class Servidor:
                 if not antes.get("qualificado"):
                     extra["qualificado"] = agora()  # para o ritmo da meta no Dashboard
             alterar_convite(s.convite, codigo=r["codigo"], bancos=bancos, itens_ok=feitos, nomes=nomes,
-                            faltam=faltam, concluido=agora(), **extra)
+                            faltam=faltam, parte_faltam=s.parte_faltam, concluido=agora(), **extra)
 
     def enviar_arquivo(self, s: Sessao, conteudo: bytes, banco: str) -> dict:
         """Extrato em arquivo, para quem não conseguiu conectar o banco. Lê, protege e grava na hora.
@@ -408,6 +412,13 @@ class Servidor:
             falhou = True
         finally:
             registrar_webhook(evento, erro, falhou)
+
+
+def parte_das_entradas(parte: dict, faltam: list) -> float | None:
+    """Quanto das entradas das contas conectadas veio, por transferência da própria pessoa, dos bancos
+    que ainda faltam. None se não dá para dizer (sem banco faltando ou sem transferência de entrada)."""
+    soma = sum(v for b, v in parte.items() if b in faltam)
+    return round(min(soma, 1.0), 2) if soma > 0 else None
 
 
 def sem_os_conectados(faltam: list, conectados: list) -> list:

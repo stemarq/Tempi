@@ -86,6 +86,8 @@ class TestExtrato(unittest.TestCase):
         nomes = list(self.ex.descricao[0])
         self.assertIn(extrato.NOMES_ESPECIAIS[extrato.CHAVE_PROPRIA], nomes)
         self.assertEqual(self.ex.bancos_nao_conectados[0], ["Itaú"])
+        # 600 de ~5.130 que entram por mês vêm do Itaú
+        self.assertAlmostEqual(self.ex.entrada_de_nao_conectados[0]["Itaú"], 0.12, delta=0.02)
         self.assertFalse(any(n == "TITULAR" for n in nomes))
 
     def test_pix_de_pessoas_agregado(self):

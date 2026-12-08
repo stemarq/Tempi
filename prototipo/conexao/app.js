@@ -98,11 +98,21 @@
     $("#conectar").textContent = (s.bancos || []).length ? "Conectar outro banco" : "Conectar um banco";
     $("#outro").hidden = !ok || processando;
     $("#anexo").hidden = processando;
-    $("#outro-titulo").textContent = ok >= 2 ? "Você usa mais algum banco?" : "Você usa outro banco?";
-    $("#outro-nao").textContent = ok >= 2 ? "Não, terminei" : "Não, só uso este";
+    // a pessoa costuma achar o outro banco redundante: quando boa parte do dinheiro vem de lá, mostra o número dela
+    const faltam = s.faltam || [];
+    const parte = faltam.length && s.parte_faltam >= 0.2 ? Math.round(s.parte_faltam * 100) : 0;
+    const lista = faltam.length > 1 ? `${faltam.slice(0, -1).join(", ")} e ${faltam[faltam.length - 1]}` : faltam[0];
+    $("#outro-titulo").textContent = parte ? (faltam.length > 1 ? "Faltam bancos importantes" : `Falta conectar ${lista}`)
+      : ok >= 2 ? "Você usa mais algum banco?" : "Você usa outro banco?";
+    $("#outro-nao").textContent = parte ? "Agora não" : ok >= 2 ? "Não, terminei" : "Não, só uso este";
+    $("#outro-sim").textContent = parte && faltam.length === 1 ? `Conectar ${lista}` : "Sim, conectar outro banco";
     const vimos = $("#outro-vimos");
-    vimos.textContent = s.faltam && s.faltam.length ? `Vimos transferências vindas de ${s.faltam.join(", ")}.` : "";
+    vimos.textContent = parte
+      ? `${parte}% do dinheiro que entrou nas contas que você conectou veio de outras contas suas (${lista}). ` +
+        "Se a sua renda cai lá, sem conectar a previsão só vê o que você gasta, e não quanto sobra."
+      : faltam.length ? `Vimos transferências vindas de ${lista}.` : "";
     vimos.hidden = !vimos.textContent;
+    $("#outro-geral").hidden = !!parte;
     // quem já tem banco conectado pode sair e apagar tudo, pelo mesmo link
     $$("[data-sair]").forEach((b) => { if (b.closest('[data-etapa="4"]')) b.hidden = !(s.bancos || []).length; });
     // acompanha enquanto há banco sendo baixado

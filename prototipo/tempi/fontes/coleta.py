@@ -108,4 +108,4 @@ def _guardar(p: Pseudonimizador, dados: dict, codigo: str, conexao: str, opcoes:
     ex = extrato.montar([dados])
     return {"codigo": codigo, "contas": len(dados["contas"]), "meses": ex.meses,
             "transacoes": sum(len(v) for v in dados["transacoes"].values()),
-            "faltam": ex.bancos_nao_conectados[0]}
+            "faltam": ex.bancos_nao_conectados[0], "parte_faltam": ex.entrada_de_nao_conectados[0]}
