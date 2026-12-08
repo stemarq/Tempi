@@ -324,14 +324,16 @@ class Servidor:
 
     def _banco_ok(self, s: Sessao, item_id: str, r: dict) -> None:
         """Um banco da pessoa foi gravado (pela Pluggy ou por arquivo). Chamado com trava_coleta."""
+        antes = (ler_convites().get(s.convite) or {}) if self.publico else {}
         with self.trava:
-            s.codigo, s.faltam = r["codigo"], r["faltam"]
             s.itens[item_id]["estado"] = "ok"
             bancos = [i["nome"] or "Banco" for i in s.itens.values() if i["estado"] == "ok"]
+            # "vimos transferências vindas de X": só os bancos que a pessoa ainda não conectou nem enviou
+            faltam = sem_os_conectados(r.get("faltam") or [], bancos + list((antes.get("nomes") or {}).values()))
+            s.codigo, s.faltam = r["codigo"], faltam
             if len(s.bancos_ok()) >= 2:
                 s.segundo_banco = "conectou"
         if self.publico:  # para o painel: o código da pessoa, quais bancos entraram e quais já foram baixados
-            antes = ler_convites().get(s.convite) or {}
             feitos = sorted(set(antes.get("itens_ok") or []) | {item_id})
             nomes = dict(antes.get("nomes") or {}, **{item_id: s.itens[item_id]["nome"] or "Banco"})
             extra = {}
@@ -344,7 +346,7 @@ class Servidor:
                 if not antes.get("qualificado"):
                     extra["qualificado"] = agora()  # para o ritmo da meta no Dashboard
             alterar_convite(s.convite, codigo=r["codigo"], bancos=bancos, itens_ok=feitos, nomes=nomes,
-                            faltam=list(r.get("faltam") or []), concluido=agora(), **extra)
+                            faltam=faltam, concluido=agora(), **extra)
 
     def enviar_arquivo(self, s: Sessao, conteudo: bytes, banco: str) -> dict:
         """Extrato em arquivo, para quem não conseguiu conectar o banco. Lê, protege e grava na hora.
@@ -406,6 +408,13 @@ class Servidor:
             falhou = True
         finally:
             registrar_webhook(evento, erro, falhou)
+
+
+def sem_os_conectados(faltam: list, conectados: list) -> list:
+    """Tira da lista de bancos que faltam os que a pessoa já tem, pela Pluggy ou por arquivo,
+    com qualquer grafia ("Nubank" e "Nu Pagamentos", "Itaú" e "Itaú Unibanco")."""
+    tem = {dashboard.banco_canonico(n) for n in conectados if n and n != dashboard.NOME_GENERICO}
+    return [f for f in faltam if dashboard.banco_canonico(f) not in tem]
 
 
 def agora() -> str:

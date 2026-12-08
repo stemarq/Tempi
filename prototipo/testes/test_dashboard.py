@@ -151,6 +151,14 @@ class TestMetaUmBanco(unittest.TestCase):
         self.assertEqual(dashboard.montar(self.convites(), [], AGORA, cfg, {})["meta"]["qualificados"], 1)
 
 
+class TestBancosQueFaltam(unittest.TestCase):
+    def test_tira_os_ja_conectados_com_qualquer_grafia(self):
+        f = conectar.sem_os_conectados
+        self.assertEqual(f(["Nubank", "Itaú", "ISPB 12345678"], ["Nu Pagamentos", "Banco"]), ["Itaú", "ISPB 12345678"])
+        self.assertEqual(f(["Itaú"], ["Itaú Unibanco"]), [])
+        self.assertEqual(f(["Nubank"], []), ["Nubank"])
+        self.assertEqual(f([], ["Nubank"]), [])
+
 class TestFunil(unittest.TestCase):
     def convites(self):
         return {
@@ -308,6 +316,9 @@ class TestServidorDashboard(tc.TestPainel):
         self.post("/api/item", {"c": c, "item_id": ITEM2, "nome": "Itaú"})
         self.esperar(lambda: "qualificado" in conectar.ler_convites()[c])
         self.assertEqual(conectar.ler_convites()[c]["primeiro_ok"], primeiro)  # o 2º banco não mexe nele
+        # as transferências vinham do Itaú, que agora está conectado: não falta mais nada
+        self.assertEqual(conectar.ler_convites()[c]["faltam"], [])
+        self.assertEqual(self.estado(c)["faltam"], [])
 
         def erro(*a, **k):
             raise conectar.pluggy.ErroColeta("LOGIN_ERROR", "USER_AUTHORIZATION_NOT_GRANTED")
