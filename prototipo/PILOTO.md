@@ -79,6 +79,16 @@ Cada pessoa pesa igual: primeiro a mediana por pessoa, depois entre pessoas. Os 
 | C1 | Sobra real abaixo da **margem recalibrada**, medida sem olhar a própria pessoa (deixa-uma-fora) | entre 15% e 25% | 38% com a margem atual |
 | C2 | Erro do calendário menor que o da média de 3 meses | ≥ 20% menor | 3% menor |
 | C3 | C2 só nas pessoas de renda variável | ≥ 20% menor, com ≥ 10 pessoas | — |
+| C4 | Identificação antecipada: a Tempi aponta o **primeiro aperto** antes do mês começar (ver abaixo) | alarme em ≥ 50% dos primeiros apertos, com alarme em ≤ 25% dos meses sem aperto; veredito só com ≥ 15 primeiros apertos | 1 primeiro aperto no grupo de desenvolvimento (dez/2026) |
+
+**C4 – identificar antes da dívida.** A tese é primeiro achar quem vai apertar e só depois sugerir o plano. C1 a C3 medem se a sobra é bem prevista; o C4 mede se isso serve para achar a pessoa a tempo.
+
+- **Aperto:** mês com transação nas categorias da Pluggy *Late payment and overdraft costs* (multa por atraso, cheque especial) ou *Interests charged* (juros). Ainda a acrescentar: fatura paga perto do mínimo (as faturas trazem `minimumPaymentAmount`).
+- **Primeiro aperto:** aperto depois de pelo menos 2 meses sem aperto. É o caso que importa: quem já está apertando é achado pela regra óbvia "apertou no mês passado" (no grupo de desenvolvimento ela pega 13 de 16 apertos, com 81% de acerto), e para essa pessoa a Tempi já chega tarde.
+- **Sem olhar o futuro:** a previsão usa só os dados até o dia 1 do mês. Juros e multas também são saídas no extrato, então nada do próprio mês entra.
+- **Pontuação:** queda da sobra prevista em relação à sobra típica da própria pessoa (não o valor absoluto: com banco faltando, a sobra pessimista fica abaixo de zero em quase todos os meses e o alarme vira ruído). O corte do alarme é ajustado só no grupo de desenvolvimento.
+- **Quem tem banco faltando** entra à parte: os juros podem estar no banco não conectado.
+- **Tamanho:** primeiros apertos são raros (1 em 23 meses elegíveis no grupo de desenvolvimento). Com 25–50 pessoas o C4 provavelmente fica **descritivo**; a validação de verdade é na carteira de um credor, onde o desfecho é o atraso real da parcela.
 
 **O que fazer com o resultado**
 
@@ -88,6 +98,9 @@ Cada pessoa pesa igual: primeiro a mediana por pessoa, depois entre pessoas. Os 
 | C1 passa, C2 não | A margem funciona, mas o calendário não supera a regra simples. Usar a regra mais simples na previsão central, manter o calendário para **explicar** a decisão e investigar por dia (depois do fechamento da fatura ele costuma ganhar). |
 | C1 não passa nem recalibrada | A incerteza é grande demais para decidir valor. Restringir o produto ao **novo plano** (renegociação) e aos dias depois do fechamento da fatura, e só aliviar, nunca cobrar a mais. |
 | C3 falha e C2 passa | A Tempi funciona onde menos importa. Rever o posicionamento "crédito para renda variável" antes do pitch. |
+| C4 passa | A Tempi acha o aperto antes dele: é o argumento central para o credor ("aja antes da dívida"). |
+| C4 falha com amostra suficiente | A previsão de sobra serve para **dimensionar** o plano, mas não para **achar** quem vai apertar. Identificar exige outros sinais (atraso em outras contas, uso crescente do limite) ou o histórico do credor. |
+| C4 sem amostra suficiente | Mostrar como descritivo e levar a pergunta para o piloto com credor. |
 
 ## 7. Análise
 
