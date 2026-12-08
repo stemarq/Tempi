@@ -52,6 +52,46 @@ class TestAvaliarPiloto(unittest.TestCase):
         t = self.r["previsoes"]
         self.assertTrue(np.isfinite(t[["err_cal", "err_simples"]]).all().all())
 
+    def test_c4_no_relatorio(self):
+        a = self.r["apertos"]
+        self.assertEqual(set(a["codigo"]), {"PESSOAA", "PESSOAB", "PESSOAC", "PESSOAD"})  # sem o CURTO
+        nomes = [n for n, _, _ in ap.criterios(self.r)]
+        self.assertTrue(any(n.startswith("C4") for n in nomes))
+        # o primeiro aperto exige meses limpos antes
+        self.assertFalse((a["primeiro"] & ~a["limpos_antes"]).any())
+
+
+def _tx(data, valor, tipo, categoria=""):
+    return {"date": f"{data}T12:00:00.000Z", "amount": valor, "type": tipo, "category": categoria, "status": "POSTED"}
+
+
+class TestApertos(unittest.TestCase):
+    def dados(self, pago):
+        return {"contas": [{"id": "b", "type": "BANK"}, {"id": "c", "type": "CREDIT"}],
+                "transacoes": {
+                    "b": [_tx("2026-03-10", -12.5, "DEBIT", "Interests charged"),
+                          _tx("2026-05-02", -3.0, "DEBIT", "Tax on financial operations")],  # IOF sozinho não conta
+                    "c": [_tx("2026-06-09", pago, "CREDIT")]},
+                "faturas": {"c": [{"dueDate": "2026-06-10", "totalAmount": 1000.0, "minimumPaymentAmount": 150.0}]}}
+
+    def test_juros_e_fatura_perto_do_minimo(self):
+        self.assertEqual(ap.meses_aperto(self.dados(pago=150.0)), {"2026-03", "2026-06"})
+        self.assertEqual(ap.meses_aperto(self.dados(pago=1000.0)), {"2026-03"})
+
+    def test_fatura_sem_pagamento_achado_nao_conta(self):
+        d = self.dados(pago=150.0)
+        d["transacoes"]["c"] = []
+        self.assertEqual(ap.meses_aperto(d), {"2026-03"})
+
+    def test_alarme_deixa_uma_fora(self):
+        import pandas as pd
+        a = pd.DataFrame({"codigo": ["A"] * 4 + ["B"] * 4, "aperto": [False, False, False, True] * 2,
+                          "risco": [0.0, 0.1, 0.2, 0.9, 0.0, 0.1, 0.2, 0.5]})
+        a = ap.alarmes(a)
+        # o corte de A vem só dos meses sem aperto de B (75º percentil de 0; 0,1; 0,2 = 0,15)
+        self.assertEqual(list(a.loc[a["codigo"] == "A", "alarme"]), [False, False, True, True])
+        self.assertEqual(ap.auc([0.1, 0.9], [False, True]), 1.0)
+
 
 if __name__ == "__main__":
     unittest.main()

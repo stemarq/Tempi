@@ -79,7 +79,7 @@ Cada pessoa pesa igual: primeiro a mediana por pessoa, depois entre pessoas. Os 
 | C1 | Sobra real abaixo da **margem recalibrada**, medida sem olhar a própria pessoa (deixa-uma-fora) | entre 15% e 25% | 38% com a margem atual |
 | C2 | Erro do calendário menor que o da média de 3 meses | ≥ 20% menor | 3% menor |
 | C3 | C2 só nas pessoas de renda variável | ≥ 20% menor, com ≥ 10 pessoas | — |
-| C4 | Identificação antecipada: a Tempi aponta o **primeiro aperto** antes do mês começar (ver abaixo) | alarme em ≥ 50% dos primeiros apertos, com alarme em ≤ 25% dos meses sem aperto; veredito só com ≥ 15 primeiros apertos | 1 primeiro aperto no grupo de desenvolvimento (dez/2026) |
+| C4 | Identificação antecipada: a Tempi aponta o **primeiro aperto** antes do mês começar (ver abaixo) | alarme em ≥ 50% dos primeiros apertos, com alarme em ≤ 25% dos meses sem aperto; veredito só com ≥ 15 primeiros apertos | 2 primeiros apertos no grupo de desenvolvimento: alarme pegou 1, com 27% de alarme falso (dez/2026) |
 
 **C4 – identificar antes da dívida.** A tese é primeiro achar quem vai apertar e só depois sugerir o plano. C1 a C3 medem se a sobra é bem prevista; o C4 mede se isso serve para achar a pessoa a tempo.
 
@@ -88,7 +88,7 @@ Cada pessoa pesa igual: primeiro a mediana por pessoa, depois entre pessoas. Os 
 - **Sem olhar o futuro:** a previsão usa só os dados até o dia 1 do mês. Juros e multas também são saídas no extrato, então nada do próprio mês entra.
 - **Pontuação:** queda da sobra prevista em relação à sobra típica da própria pessoa (não o valor absoluto: com banco faltando, a sobra pessimista fica abaixo de zero em quase todos os meses e o alarme vira ruído). O corte do alarme é ajustado só no grupo de desenvolvimento.
 - **Quem tem banco faltando** entra à parte: os juros podem estar no banco não conectado.
-- **Tamanho:** primeiros apertos são raros (1 em 23 meses elegíveis no grupo de desenvolvimento). Com 25–50 pessoas o C4 provavelmente fica **descritivo**; a validação de verdade é na carteira de um credor, onde o desfecho é o atraso real da parcela.
+- **Tamanho:** primeiros apertos são raros (2 em 7 pessoas e 53 meses no grupo de desenvolvimento). Com 25–50 pessoas o C4 provavelmente fica **descritivo**; a validação de verdade é na carteira de um credor, onde o desfecho é o atraso real da parcela.
 
 **O que fazer com o resultado**
 
@@ -105,7 +105,7 @@ Cada pessoa pesa igual: primeiro a mediana por pessoa, depois entre pessoas. Os 
 ## 7. Análise
 
 ```bash
-python avaliar_piloto.py            # durante a Fase 2: só o grupo de desenvolvimento
+python avaliar_piloto.py            # durante a Fase 2: só o grupo de desenvolvimento (C0 a C4)
 python avaliar_piloto.py --final    # UMA vez, no fim, com o grupo reservado
 python validar_extrato.py --arquivo dados_reais/participante_<CÓDIGO>.json   # olhar uma pessoa
 ```

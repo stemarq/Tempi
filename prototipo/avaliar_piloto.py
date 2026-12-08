@@ -18,6 +18,10 @@ Para cada pessoa, cada mês completo com 3+ meses antes e cada dia de decisão (
 
 Cada pessoa pesa igual: primeiro a mediana por pessoa, depois a mediana entre pessoas.
 Os intervalos são reamostrando pessoas (bootstrap). Critérios de sucesso: PILOTO.md.
+
+C4 (identificar antes da dívida): para cada mês, a previsão do dia 1 aponta se vai haver aperto
+(juros, multa, cheque especial ou fatura paga perto do mínimo)? O que conta é o PRIMEIRO aperto,
+depois de 2+ meses sem; quem já aperta é achado pela regra "apertou no mês passado".
 """
 
 import argparse
@@ -25,6 +29,7 @@ import csv
 import hashlib
 import re
 import sys
+from datetime import date, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -43,6 +48,16 @@ GANHO_MINIMO = 0.20        # o calendário precisa errar 20% menos que a média 
 CV_VARIAVEL = 0.25         # renda medida como variável: desvio / média das entradas mensais
 MIN_PESSOAS = 10           # abaixo disso, mostra os números mas não dá veredito
 MIN_COMPLETOS = 0.70       # fração das pessoas sem banco faltando
+# C4: aperto = categoria da Pluggy de juros/multa/cheque especial, ou fatura paga perto do mínimo
+CATEGORIAS_APERTO = {"Late payment and overdraft costs", "Interests charged"}
+PERTO_DO_MINIMO = 1.05     # pagou até 5% acima do mínimo...
+MINIMO_RELEVANTE = 0.5     # ...e o mínimo era menos da metade da fatura
+JANELA_PAGAMENTO = (7, 5)  # dias antes e depois do vencimento em que o pagamento conta
+LIMPOS_ANTES = 2           # primeiro aperto: depois de 2+ meses sem aperto
+ALARME_FALSO = 0.25        # o alarme dispara em no máximo 25% dos meses sem aperto
+ACERTO_C4 = 0.50           # e pega pelo menos metade dos primeiros apertos
+MIN_PRIMEIROS = 15         # abaixo disso, o C4 é só descritivo
+JANELA_TIPICA = 6          # sobra típica: mediana dos 6 meses anteriores
 pct = lambda v: "–" if v is None or not np.isfinite(v) else f"{v:.0%}"
 
 
@@ -106,6 +121,95 @@ def avaliar_pessoa(dados: dict, perfil: str = "") -> tuple[dict, pd.DataFrame]:
     return info, t
 
 
+def meses_aperto(dados: dict) -> set[str]:
+    """Meses ("AAAA-MM") com sinal de aperto: juros, multa ou cheque especial (categoria da Pluggy)
+    ou fatura paga perto do mínimo. Fatura sem pagamento achado não conta (pode ter sido paga
+    por um banco não conectado)."""
+    meses = set()
+    for lst in dados["transacoes"].values():
+        for t in lst:
+            if (t.get("category") or "") in CATEGORIAS_APERTO and t.get("status") != "PENDING":
+                meses.add(t["date"][:7])
+    tipo = {c["id"]: c.get("type") for c in dados["contas"]}
+    dia = lambda t: date.fromisoformat(t["date"][:10])
+    # pagamento da fatura: crédito na conta do cartão; se não houver, débito "Credit card payment" no banco
+    no_cartao = [(dia(t), abs(float(t["amount"]))) for k, l in dados["transacoes"].items() if tipo.get(k) == "CREDIT"
+                 for t in l if t.get("type") == "CREDIT"]
+    no_banco = [(dia(t), abs(float(t["amount"]))) for k, l in dados["transacoes"].items() if tipo.get(k) == "BANK"
+                for t in l if t.get("type") == "DEBIT" and (t.get("category") or "") == "Credit card payment"]
+    pagamentos = no_cartao or no_banco
+    antes, depois = (timedelta(days=d) for d in JANELA_PAGAMENTO)
+    for lst in (dados.get("faturas") or {}).values():
+        for f in lst:
+            total, minimo = float(f.get("totalAmount") or 0), float(f.get("minimumPaymentAmount") or 0)
+            if total <= 0 or minimo <= 0 or minimo >= MINIMO_RELEVANTE * total:
+                continue
+            venc = date.fromisoformat(f["dueDate"][:10])
+            pago = sum(v for d, v in pagamentos if venc - antes <= d <= venc + depois)
+            if 0 < pago <= PERTO_DO_MINIMO * minimo:
+                meses.add(f["dueDate"][:7])
+    return meses
+
+
+def apertos_pessoa(dados: dict, perfil: str = "") -> pd.DataFrame:
+    """Um mês por linha (os mesmos do teste no passado): houve aperto, houve no mês anterior, é o
+    primeiro aperto, e a pontuação de risco feita no dia 1: quanto a sobra prevista fica abaixo da
+    sobra típica da pessoa, em % da entrada típica. Vazio se a pessoa não é elegível."""
+    ex = extrato.montar([dados])
+    ex.perfil = np.array([perfil])
+    if ex.meses - 1 < MIN_MESES:
+        return pd.DataFrame()
+    aperto = meses_aperto(dados)
+    rotulo = lambda m: f"{ex.inicio.year + (ex.inicio.month - 1 + m) // 12}-{(ex.inicio.month - 1 + m) % 12 + 1:02d}"
+    ap_mes = [rotulo(m) in aperto for m in range(ex.meses)]
+    escala = max(float(np.median(ex.mensal(ex.entradas)[0, :-1])), 100.0)
+    sobra, cal = ex.sobra_mensal()[0], Calendario(ex)
+    linhas = []
+    for m in range(3, ex.meses - 1):
+        central, _ = cal.prever(m, 0, np.array([0]))
+        tipica = float(np.median(sobra[max(0, m - JANELA_TIPICA):m]))
+        limpos = m >= LIMPOS_ANTES and not any(ap_mes[m - LIMPOS_ANTES:m])
+        linhas.append({"mes": m, "aperto": ap_mes[m], "antes": ap_mes[m - 1], "limpos_antes": limpos,
+                       "primeiro": limpos and ap_mes[m], "risco": (tipica - float(central[0])) / escala,
+                       "banco_faltando": bool(ex.bancos_nao_conectados[0])})
+    return pd.DataFrame(linhas)
+
+
+def auc(score, y) -> float:
+    """Chance de um mês com aperto ter pontuação maior que um sem (0,5 = sorte)."""
+    y, s = np.asarray(y, bool), np.asarray(score, float)
+    if y.all() or not y.any():
+        return np.nan
+    r = pd.Series(s).rank().to_numpy()
+    return float((r[y].sum() - y.sum() * (y.sum() + 1) / 2) / (y.sum() * (~y).sum()))
+
+
+def alarmes(a: pd.DataFrame) -> pd.DataFrame:
+    """Coluna alarme: o corte de cada pessoa é medido nas OUTRAS (deixa-uma-fora), como o que deixa
+    o alarme disparar em ALARME_FALSO dos meses sem aperto."""
+    a = a.copy()
+    a["alarme"] = False
+    for c in a["codigo"].unique():
+        sel = a["codigo"] == c
+        sem = a.loc[~sel & ~a["aperto"], "risco"]
+        if len(sem):
+            a.loc[sel, "alarme"] = a.loc[sel, "risco"] > np.quantile(sem, 1 - ALARME_FALSO)
+    return a
+
+
+def resumo_c4(a: pd.DataFrame) -> dict:
+    if not len(a):
+        return {"pessoas": 0, "meses": 0, "apertos": 0, "primeiros": 0}
+    p, sem = a[a["primeiro"]], a[~a["aperto"]]
+    return {"pessoas": a["codigo"].nunique(), "meses": len(a), "apertos": int(a["aperto"].sum()),
+            "pessoas_com_aperto": int(a.groupby("codigo")["aperto"].any().sum()), "primeiros": len(p),
+            "pega_primeiros": p["alarme"].mean() if len(p) else np.nan,
+            "alarme_falso": sem["alarme"].mean() if len(sem) else np.nan,
+            "auc_tempi": auc(a["risco"], a["aperto"]), "auc_mes_passado": auc(a["antes"], a["aperto"]),
+            "auc_primeiro": auc(a.loc[a["limpos_antes"], "risco"], a.loc[a["limpos_antes"], "aperto"]),
+            "mes_passado_pega": a.loc[a["aperto"], "antes"].mean() if a["aperto"].any() else np.nan}
+
+
 def por_pessoa(t: pd.DataFrame) -> pd.DataFrame:
     return t.groupby("codigo").agg(err_cal=("err_cal", "median"), err_simples=("err_simples", "median"),
                                    abaixo=("abaixo", "mean"), abaixo_recal=("abaixo_recal", "mean"))
@@ -149,10 +253,13 @@ def recalibrar(t: pd.DataFrame) -> tuple[pd.DataFrame, float]:
 
 
 def avaliar(downloads: dict[str, dict], perfis: dict[str, str]) -> dict:
-    pessoas, previsoes = [], []
+    pessoas, previsoes, apertos = [], [], []
     for codigo, dados in downloads.items():
         perfil = perfis.get(codigo, "")
         info, t = avaliar_pessoa(dados, perfil)
+        a = apertos_pessoa(dados, perfil) if info["elegivel"] else pd.DataFrame()
+        if len(a):
+            apertos.append(a.assign(codigo=codigo))
         info.update(codigo=codigo, perfil=perfil or "não informado",
                     variavel_declarada=perfil in RENDA_VARIAVEL if perfil else None,
                     variavel_medida=bool(info["cv_renda"] > CV_VARIAVEL))
@@ -160,10 +267,11 @@ def avaliar(downloads: dict[str, dict], perfis: dict[str, str]) -> dict:
         if len(t):
             previsoes.append(t.assign(codigo=codigo))
     pessoas = pd.DataFrame(pessoas)
+    a = alarmes(pd.concat(apertos, ignore_index=True)) if apertos else pd.DataFrame()
     if not previsoes:
-        return {"pessoas": pessoas, "previsoes": pd.DataFrame(), "k": np.nan}
+        return {"pessoas": pessoas, "previsoes": pd.DataFrame(), "k": np.nan, "apertos": a}
     t, k = recalibrar(pd.concat(previsoes, ignore_index=True))
-    return {"pessoas": pessoas, "previsoes": t, "k": k}
+    return {"pessoas": pessoas, "previsoes": t, "k": k, "apertos": a}
 
 
 # ---------------- relatório ----------------
@@ -191,6 +299,11 @@ def criterios(r: dict) -> list[tuple[str, str, str]]:
     ok = rv["ganho"] >= GANHO_MINIMO
     out.append((f"C3  Idem na renda variável ({rv['pessoas']} pessoas)", pct(rv["ganho"]),
                 "—  amostra pequena" if rv["pessoas"] < MIN_PESSOAS else ("✓" if ok else "✗")))
+    c4 = resumo_c4(r.get("apertos", pd.DataFrame()))
+    ok = c4["primeiros"] and c4["pega_primeiros"] >= ACERTO_C4 and c4["alarme_falso"] <= ALARME_FALSO
+    out.append((f"C4  Alarme pega ≥ 50% dos primeiros apertos ({c4['primeiros']}), "
+                f"com alarme falso ≤ 25%", f"{pct(c4.get('pega_primeiros'))}, falso {pct(c4.get('alarme_falso'))}",
+                f"—  amostra pequena (< {MIN_PRIMEIROS})" if c4["primeiros"] < MIN_PRIMEIROS else ("✓" if ok else "✗")))
     return out
 
 
@@ -232,9 +345,22 @@ def imprimir(r: dict) -> None:
     print(tabela(t2, "perfil").to_string())
     print(f"\n5) Margem pessimista: hoje usa {Z_PESSIMISTA:.2f} desvio(s); para furar 20% das vezes "
           f"nestes dados seriam {r['k']:.2f}.")
-    print("\n6) Critérios de sucesso (PILOTO.md)")
+    a = r.get("apertos", pd.DataFrame())
+    c4 = resumo_c4(a)
+    num = lambda v: "–" if v is None or not np.isfinite(v) else f"{v:.2f}"
+    print(f"\n6) Apertos (juros, multa, cheque especial, fatura perto do mínimo): {c4['apertos']} de "
+          f"{c4['meses']} meses, em {c4.get('pessoas_com_aperto', 0)} de {c4['pessoas']} pessoas; "
+          f"primeiros apertos: {c4['primeiros']}.")
+    if c4["meses"]:
+        print(f"   Quem acha melhor os meses de aperto (0,50 = sorte): \"apertou no mês passado\" "
+              f"{num(c4['auc_mes_passado'])}, Tempi {num(c4['auc_tempi'])}; "
+              f"só depois de {LIMPOS_ANTES} meses sem aperto, Tempi {num(c4['auc_primeiro'])}.")
+        print(f"   \"Apertou no mês passado\" já avisa {pct(c4['mes_passado_pega'])} dos apertos. "
+              f"Com banco faltando: {int(a['banco_faltando'].groupby(a['codigo']).first().sum())} pessoa(s) "
+              "(os juros podem estar no banco não conectado).")
+    print("\n7) Critérios de sucesso (PILOTO.md)")
     for nome, valor, v in criterios(r):
-        print(f"   {v:<20} {nome}: {valor}")
+        print(f"   {v:<26} {nome}: {valor}")
 
 
 def main():
@@ -255,6 +381,8 @@ def main():
     r["pessoas"].to_csv(saida / "pessoas.csv", index=False)
     if len(r["previsoes"]):
         r["previsoes"].to_csv(saida / "previsoes.csv", index=False)
+    if len(r["apertos"]):
+        r["apertos"].to_csv(saida / "apertos.csv", index=False)
     print(f"\nDetalhe por pessoa em {saida} (fora do git).")
 
 
